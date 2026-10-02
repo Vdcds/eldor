@@ -1,0 +1,66 @@
+{
+  "expo": {
+    "name": "Eldor",
+    "slug": "eldor",
+    "version": "0.4.0",
+    "orientation": "default",
+    "scheme": "eldor",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "requireFullScreen": true
+    },
+    "android": {
+      "predictiveBackGestureEnabled": false,
+      "package": "app.eldor.reader",
+      "versionCode": 4,
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/runtime/eldor-splash-mark.png",
+        "backgroundColor": "#1A1B26"
+      },
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_SETTINGS"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#1A1B26",
+          "image": "./assets/runtime/eldor-splash-mark.png",
+          "imageWidth": 180
+        }
+      ],
+      "expo-image",
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-screen-orientation",
+        {
+          "initialOrientation": "PORTRAIT_UP"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "updates": {
+      "enabled": false
+    },
+    "icon": "./assets/runtime/eldor-icon.png"
+  }
+}

@@ -1,0 +1,247 @@
+import { useSyncExternalStore } from 'react';
+import * as DocumentPicker from 'expo-document-picker';
+import { nativeFiles, requireFiles } from '@/services/nativeFiles';
+import {
+  getLibrary,
+  messageOf,
+  refreshLibrary,
+  setLibraryFolder,
+} from '@/services/localLibrary';
+import { successFeedback } from '@/services/feedback';
+
+type Job = {
+  id: string;
+  uri: string;
+  name: string;
+  comicFolder?: boolean;
+  status: 'queued' | 'reading' | 'ready' | 'duplicate' | 'error';
+  detail: string;
+};
+let snapshot: { jobs: Job[]; busy: boolean; error: string | null } = {
+  jobs: [],
+  busy: false,
+  error: null,
+};
+const listeners = new Set<() => void>();
+let cancelled = false;
+const emit = () => listeners.forEach((listener) => listener());
+const patch = (id: string, update: Partial<Job>) => {
+  snapshot = {
+    ...snapshot,
+    jobs: snapshot.jobs.map((job) =>
+      job.id === id ? { ...job, ...update } : job,
+    ),
+  };
+  emit();
+};
+async function processJobs() {
+  if (snapshot.busy) return;
+  snapshot = { ...snapshot, busy: true, error: null };
+  cancelled = false;
+  emit();
+  const files = requireFiles();
+  for (const job of snapshot.jobs.filter(
+    (value) => value.status === 'queued',
+  )) {
+    if (cancelled) break;
+    patch(job.id, { status: 'reading', detail: 'Copying to your device…' });
+    const subscription = files.addListener('onImportProgress', (event) =>
+      patch(job.id, {
+        detail:
+          event.stage === 'extracting'
+            ? `Opening pages${event.pages ? ` · ${event.pages} found` : ''}…`
+            : 'Saving your book…',
+      }),
+    );
+    try {
+      const result = JSON.parse(
+        await (job.comicFolder
+          ? files.importComicFolder(
+              job.uri,
+              getLibrary().state.libraryFolderUri ?? '',
+            )
+          : files.importDocument(job.uri, job.name)),
+      ) as { duplicate: boolean };
+      patch(job.id, {
+        status: result.duplicate ? 'duplicate' : 'ready',
+        detail: result.duplicate ? 'Already in your library' : 'Ready to read',
+      });
+      await refreshLibrary();
+    } catch (error) {
+      patch(job.id, { status: 'error', detail: messageOf(error) });
+    } finally {
+      subscription.remove();
+    }
+  }
+  snapshot = { ...snapshot, busy: false };
+  emit();
+  if (!cancelled && snapshot.jobs.some((job) => job.status === 'ready'))
+    successFeedback();
+}
+function enqueue(
+  items: { uri: string; name: string; comicFolder?: boolean }[],
+) {
+  snapshot = {
+    ...snapshot,
+    jobs: [
+      ...snapshot.jobs,
+      ...items.map((item, index): Job => ({
+        ...item,
+        id: `${Date.now()}-${index}`,
+        status: 'queued',
+        detail: 'Waiting',
+      })),
+    ],
+  };
+  emit();
+  void processJobs();
+}
+async function select(folder: boolean) {
+  try {
+    requireFiles();
+    if (folder) {
+      const uri = await requireFiles().chooseFolder();
+      if (!uri) return;
+      snapshot = { ...snapshot, busy: true, error: null };
+      emit();
+      const items = JSON.parse(await requireFiles().scanFolder(uri)) as {
+        uri: string;
+        name: string;
+      }[];
+      snapshot = {
+        ...snapshot,
+        busy: false,
+        error: items.length
+          ? null
+          : 'No CBZ, CBR, image ZIP, PDF, EPUB, text, or image files were found in that folder.',
+      };
+      emit();
+      enqueue(items);
+    } else {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        multiple: true,
+        copyToCacheDirectory: false,
+      });
+      if (!result.canceled) {
+        const libraryFolderUri = getLibrary().state.libraryFolderUri;
+        const files = requireFiles();
+        const items = libraryFolderUri
+          ? await Promise.all(
+              result.assets.map(async ({ uri, name }) => ({
+                uri: await files.copyIntoLibrary(libraryFolderUri, uri, name),
+                name,
+              })),
+            )
+          : result.assets.map(({ uri, name }) => ({ uri, name }));
+        enqueue(items);
+      }
+    }
+  } catch (error) {
+    snapshot = { ...snapshot, busy: false, error: messageOf(error) };
+    emit();
+  }
+}
+async function addFolderToLibrary() {
+  const libraryFolderUri = getLibrary().state.libraryFolderUri;
+  if (!libraryFolderUri) return;
+  try {
+    const files = requireFiles();
+    const sourceUri = await files.chooseFolder();
+    if (!sourceUri) return;
+    snapshot = { ...snapshot, busy: true, error: null };
+    emit();
+    const importedFolderUri = await files.copyFolderIntoLibrary(
+      libraryFolderUri,
+      sourceUri,
+    );
+    const items = JSON.parse(await files.scanFolder(importedFolderUri)) as {
+      uri: string;
+      name: string;
+    }[];
+    snapshot = {
+      ...snapshot,
+      busy: false,
+      error: items.length
+        ? null
+        : 'No supported files were found in that folder.',
+    };
+    emit();
+    if (items.length) enqueue(items);
+  } catch (error) {
+    snapshot = { ...snapshot, busy: false, error: messageOf(error) };
+    emit();
+  }
+}
+async function setUpLibrary(restore: boolean) {
+  try {
+    const files = requireFiles();
+    const parentUri = await files.chooseFolder();
+    if (!parentUri) return;
+    const libraryUri = restore
+      ? parentUri
+      : await files.createLibraryFolder(parentUri);
+    await setLibraryFolder(libraryUri);
+    snapshot = { ...snapshot, busy: true, error: null };
+    emit();
+    const items = JSON.parse(await files.scanFolder(libraryUri)) as {
+      uri: string;
+      name: string;
+    }[];
+    snapshot = { ...snapshot, busy: false };
+    emit();
+    if (items.length) enqueue(items);
+  } catch (error) {
+    snapshot = { ...snapshot, busy: false, error: messageOf(error) };
+    emit();
+  }
+}
+export function useImportQueue() {
+  const state = useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    () => snapshot,
+    () => snapshot,
+  );
+  return {
+    ...state,
+    available: Boolean(nativeFiles),
+    selectFiles: () => void select(false),
+    selectComicFolder: () => {
+      void (async () => {
+        try {
+          const uri = await requireFiles().chooseFolder();
+          if (uri) enqueue([{ uri, name: 'Comic folder', comicFolder: true }]);
+        } catch (error) {
+          snapshot = { ...snapshot, error: messageOf(error) };
+          emit();
+        }
+      })();
+    },
+    selectFolder: () => void select(true),
+    createLibrary: () => void setUpLibrary(false),
+    restoreLibrary: () => void setUpLibrary(true),
+    addFolderToLibrary: () => void addFolderToLibrary(),
+    cancel: () => {
+      cancelled = true;
+      nativeFiles?.cancelImport();
+      snapshot = {
+        ...snapshot,
+        jobs: snapshot.jobs.map((job) =>
+          job.status === 'queued'
+            ? { ...job, status: 'error', detail: 'Import cancelled.' }
+            : job,
+        ),
+      };
+      emit();
+    },
+    retry: (id: string) => {
+      patch(id, { status: 'queued', detail: 'Waiting' });
+      void processJobs();
+    },
+  };
+}

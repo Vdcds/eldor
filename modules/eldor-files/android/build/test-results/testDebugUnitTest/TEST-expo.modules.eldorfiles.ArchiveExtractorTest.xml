@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="expo.modules.eldorfiles.ArchiveExtractorTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-09-30T08:47:44.136Z" hostname="computer" time="0.046">
+  <properties/>
+  <testcase name="zipCannotEscapeDestination" classname="expo.modules.eldorfiles.ArchiveExtractorTest" time="0.032"/>
+  <testcase name="zipNamedCbrUsesZipDecoderAndNaturalOrder" classname="expo.modules.eldorfiles.ArchiveExtractorTest" time="0.011"/>
+  <testcase name="extractedOrInvalidFileExplainsFolderImport" classname="expo.modules.eldorfiles.ArchiveExtractorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
