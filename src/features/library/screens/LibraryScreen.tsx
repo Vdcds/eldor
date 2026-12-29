@@ -6,10 +6,17 @@ import { AppText, Chip, IconButton, Screen } from '@/components/primitives';
 import { Tactile } from '@/components/primitives/Tactile';
 import { PageHeader } from '@/components/content/PageHeader';
 import { LibraryShelf } from '../components/LibraryShelf';
+import { useLibrary } from '@/services/localLibrary';
+import { readingItems } from '@/services/libraryLogic';
 import { color, space } from '@/theme';
 export function LibraryScreen() {
   const router = useRouter();
-  const [preview, setPreview] = useState(false);
+  const { items, state } = useLibrary();
+  const [previewRequested, setPreviewRequested] = useState(false);
+  const canPreview =
+    Boolean(state.preferences.showSampleShelf) ||
+    readingItems(items).length === 0;
+  const preview = previewRequested && canPreview;
   return (
     <Screen>
       <View style={styles.header}>
@@ -21,11 +28,15 @@ export function LibraryScreen() {
         />
       </View>
       <View style={styles.previewRow}>
-        <Chip
-          label={preview ? 'Show my files' : 'Preview sample shelf'}
-          selected={preview}
-          onPress={() => setPreview((value) => !value)}
-        />
+        {canPreview ? (
+          <Chip
+            label={preview ? 'Show my files' : 'Preview sample shelf'}
+            selected={preview}
+            onPress={() => setPreviewRequested((value) => !value)}
+          />
+        ) : (
+          <View />
+        )}
         {preview && (
           <AppText
             variant="metadata"

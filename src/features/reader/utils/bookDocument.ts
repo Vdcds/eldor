@@ -1,4 +1,68 @@
-import { color } from '@/theme';
+import { font, readerSurfaceTheme } from '@/theme';
+import type {
+  LineHeightPreset,
+  MarginPreset,
+  ProseFont,
+  ReaderTheme,
+} from '@/types/library';
+
+export type BookStyleOptions = {
+  size: number;
+  theme: ReaderTheme;
+  top: number;
+  bottom: number;
+  lineHeight?: LineHeightPreset;
+  margins?: MarginPreset;
+  proseFont?: ProseFont;
+};
+
+export function lineHeightScale(preset: LineHeightPreset = 'comfortable') {
+  switch (preset) {
+    case 'compact':
+      return 1.45;
+    case 'relaxed':
+      return 1.95;
+    case 'comfortable':
+    default:
+      return 1.7;
+  }
+}
+
+export function marginMetrics(preset: MarginPreset = 'balanced') {
+  switch (preset) {
+    case 'narrow':
+      return { horizontal: 16, maxWidthPx: 720, maxWidthRem: 44 };
+    case 'wide':
+      return { horizontal: 36, maxWidthPx: 540, maxWidthRem: 32 };
+    case 'balanced':
+    default:
+      return { horizontal: 24, maxWidthPx: 640, maxWidthRem: 38 };
+  }
+}
+
+export function webFontStack(proseFont: ProseFont = 'serif') {
+  switch (proseFont) {
+    case 'sans':
+      return "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    case 'mono':
+      return "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace";
+    case 'serif':
+    default:
+      return "Georgia, 'Times New Roman', serif";
+  }
+}
+
+export function nativeProseFont(proseFont: ProseFont = 'serif') {
+  switch (proseFont) {
+    case 'sans':
+      return font.uiRegular;
+    case 'mono':
+      return font.monoRegular;
+    case 'serif':
+    default:
+      return font.displayMedium;
+  }
+}
 
 export function bookParagraphs(text = '') {
   return text
@@ -16,26 +80,30 @@ export function escapeHtml(value: string) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
-export function bookStyles(
-  size: number,
-  night: boolean,
-  top: number,
-  bottom: number,
-) {
-  const ink = night ? color.text.reader : color.text.paper;
-  const muted = night ? color.text.secondary : color.text.paperSecondary;
-  const background = night ? color.background.reader : color.background.paper;
+export function bookStyles({
+  size,
+  theme,
+  top,
+  bottom,
+  lineHeight = 'comfortable',
+  margins = 'balanced',
+  proseFont = 'serif',
+}: BookStyleOptions) {
+  const surface = readerSurfaceTheme(theme);
+  const leading = lineHeightScale(lineHeight);
+  const metrics = marginMetrics(margins);
+  const stack = webFontStack(proseFont);
   return `
-    html { background: ${background} !important; color: ${ink} !important; -webkit-text-size-adjust: 100%; }
-    body { box-sizing: border-box !important; background: ${background} !important; color: ${ink} !important; font: ${size}px/1.7 Georgia, 'Times New Roman', serif !important; width: 100% !important; max-width: 38rem !important; margin: 0 auto !important; padding: ${top}px 24px ${bottom}px !important; overflow-wrap: break-word; }
+    html { background: ${surface.background} !important; color: ${surface.ink} !important; -webkit-text-size-adjust: 100%; }
+    body { box-sizing: border-box !important; background: ${surface.background} !important; color: ${surface.ink} !important; font: ${size}px/${leading} ${stack} !important; width: 100% !important; max-width: ${metrics.maxWidthRem}rem !important; margin: 0 auto !important; padding: ${top}px ${metrics.horizontal}px ${bottom}px !important; overflow-wrap: break-word; }
     body * { box-sizing: border-box; color: inherit !important; background-color: transparent !important; max-width: 100% !important; }
-    p, li { font-size: 1em !important; line-height: 1.7 !important; margin: 0 0 1em !important; text-align: left !important; }
-    h1,h2,h3,h4,h5,h6 { font-family: Georgia,serif !important; line-height: 1.3 !important; margin: 1.5em 0 .7em !important; color: ${ink} !important; }
+    p, li { font-size: 1em !important; line-height: ${leading} !important; margin: 0 0 1em !important; text-align: left !important; }
+    h1,h2,h3,h4,h5,h6 { font-family: ${stack} !important; line-height: 1.3 !important; margin: 1.5em 0 .7em !important; color: ${surface.ink} !important; }
     h1 { font-size: 1.3em !important; text-align: center; } h2 { font-size: 1.25em !important; }
     img,svg { height: auto !important; display: block; margin: 1em auto; } pre { white-space: pre-wrap; } table { width: 100%; }
-    a { color: ${muted} !important; } .eldor-heading { text-align: center; margin-bottom: 2em; }
-    .eldor-heading h1 { margin: .7em 0 !important; } .eldor-location { font: 12px/1.6 sans-serif !important; color: ${muted} !important; }
-    .eldor-word { -webkit-touch-callout: none; } ::selection { background: ${color.reader.focusTint}; }
+    a { color: ${surface.muted} !important; } .eldor-heading { text-align: center; margin-bottom: 2em; }
+    .eldor-heading h1 { margin: .7em 0 !important; } .eldor-location { font: 12px/1.6 sans-serif !important; color: ${surface.muted} !important; }
+    .eldor-word { -webkit-touch-callout: none; } ::selection { background: ${surface.selection}; }
   `;
 }
 export function pdfBookDocument(
@@ -60,7 +128,11 @@ export function pdfBookDocument(
 }
 // Idempotent: Android can run the before-load injection before document.head exists.
 // Install again after load, and update only the style when font/theme changes.
-export function bookScript(css: string, lookup: boolean) {
+export function bookScript(css: string, lookup: boolean, initialScroll = 0) {
+  const clampedScroll = Math.max(
+    0,
+    Math.min(1, Number.isFinite(initialScroll) ? initialScroll : 0),
+  );
   return `(() => {
     function install() {
       if (!document.head || !document.body) return;
@@ -72,9 +144,28 @@ export function bookScript(css: string, lookup: boolean) {
       style.textContent=${JSON.stringify(css)};
       if (window.eldorReaderInstalled) return;
       window.eldorReaderInstalled=true;
-      let timer, held=false, startX=0, startY=0, moved=false;
+      let timer, scrollTimer, held=false, startX=0, startY=0, moved=false, readyToReport=${clampedScroll <= 0};
       const post = value => window.ReactNativeWebView && window.ReactNativeWebView.postMessage(value);
       const wordElement = target => target instanceof Element ? target.closest('[data-word]') : null;
+      const restoreScroll = () => {
+        if (${clampedScroll} <= 0) { readyToReport = true; return; }
+        const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        if (max > 0) window.scrollTo(0, Math.round(max * ${clampedScroll}));
+        readyToReport = true;
+      };
+      if (${clampedScroll} > 0) {
+        requestAnimationFrame(() => requestAnimationFrame(restoreScroll));
+        window.addEventListener('load', restoreScroll, { once: true });
+      }
+      window.addEventListener('scroll', () => {
+        if (!readyToReport) return;
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+          const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          const ratio = max > 0 ? Math.max(0, Math.min(1, window.scrollY / max)) : 0;
+          post(JSON.stringify({ type: 'scroll', ratio }));
+        }, 200);
+      }, { passive: true });
       document.addEventListener('touchstart', event => {
         const touch=event.touches[0]; startX=touch.clientX; startY=touch.clientY; moved=false; held=false;
         const word=${lookup} && wordElement(event.target);

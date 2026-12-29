@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
 import {
   ActivityIndicator,
@@ -11,26 +11,29 @@ import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
-import { AppButton, AppText, Chip } from '@/components/primitives';
+import { AppButton, AppText, Chip, SegmentedControl } from '@/components/primitives';
 import {
   addNote,
   getLibrary,
   recordProgress,
   removeNote,
+  setBookPrefs,
   useLibrary,
 } from '@/services/localLibrary';
 import { selectionFeedback, successFeedback } from '@/services/feedback';
 import {
   readableTitle,
   readingKindOf,
+  resolveDirection,
   sectionLabel,
 } from '@/services/libraryLogic';
-import type { LibraryItem } from '@/types/library';
-import { color, radii, space } from '@/theme';
+import type { Direction, LibraryItem, ReaderTheme } from '@/types/library';
+import { color, radii, readerSurfaceTheme, space } from '@/theme';
 import type { PageStyle } from '@/reader/adapters/localDocument';
 import { DetailControls } from './DetailControls';
 import { useReader } from '../hooks/useReader';
 import { useArtworkMode } from '../hooks/useArtworkMode';
+import { useReaderHardware } from '../hooks/useReaderHardware';
 import { ArtworkControls } from './ArtworkControls';
 import { ComicPagePicker } from './ComicPagePicker';
 import { ZoomPage } from './ZoomPage';
@@ -39,6 +42,7 @@ import { ReaderAction, ReaderControls } from './ReaderControls';
 import { ReaderSheet } from './ReaderSheet';
 import { ReaderOptions } from './ReaderOptions';
 import { ContinuousPages } from './ContinuousPages';
+import { ReadingFooter } from './ReadingFooter';
 
 export function ReaderSession({
   item,
@@ -49,29 +53,47 @@ export function ReaderSession({
 }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const [originalPdf, setOriginalPdf] = useState(false);
-  const [pageStyle, setPageStyle] = useState<PageStyle>('original');
+  const { state, error: saveError } = useLibrary();
+  const savedBookPrefs = state.bookPrefs?.[item.id];
+  const originalPdf = savedBookPrefs?.originalPdf ?? false;
+  const pageStyle: PageStyle = savedBookPrefs?.pageStyle ?? 'original';
+  const fitWidth = savedBookPrefs?.fitWidth ?? false;
+  const direction = resolveDirection(item, state);
+  const rtl = direction === 'rtl';
+  const pageAnimation = state.preferences.pageAnimation ?? 'slide';
   const [detailMode, setDetailMode] = useState(false);
   const [resetToken, setResetToken] = useState(0);
+  const [turnDirection, setTurnDirection] = useState<-1 | 0 | 1>(0);
+  const [scrubbing, setScrubbing] = useState(false);
   const reader = useReader(item, start, {
     originalPdf,
     pageStyle: item.format === 'pdf' && !originalPdf ? 'original' : pageStyle,
   });
-  const { state, error: saveError } = useLibrary();
   const [chrome, setChrome] = useState(true),
     [sheet, setSheet] = useState<'settings' | 'note' | 'pages' | null>(null),
     [note, setNote] = useState('');
   const artwork = useArtworkMode();
   const [artworkFitWidth, setArtworkFitWidth] = useState(true);
-  const [fitWidth, setFitWidth] = useState(false);
   const [verticalStart, setVerticalStart] = useState(reader.index);
   const book =
     ['pdf', 'epub', 'text'].includes(item.format) ||
     readingKindOf(item) === 'book';
-  const lightControls =
-    book &&
-    reader.section?.kind !== 'image' &&
-    state.preferences.theme !== 'night';
+  const isImagePage = reader.section?.kind === 'image';
+  const activeTheme: ReaderTheme = isImagePage
+    ? state.preferences.theme === 'oled'
+      ? 'oled'
+      : 'night'
+    : book
+      ? state.preferences.theme
+      : state.preferences.theme === 'oled'
+        ? 'oled'
+        : 'night';
+  const surface = readerSurfaceTheme(activeTheme);
+  const rootBgStyle = useMemo(
+    () => ({ backgroundColor: surface.background }),
+    [surface.background],
+  );
+  const statusTextStyle = useMemo(() => ({ color: surface.ink }), [surface.ink]);
   const currentBookmark = state.notes.find(
     (value) =>
       value.itemId === item.id &&
@@ -79,16 +101,30 @@ export function ReaderSession({
       value.type === 'bookmark',
   );
   const vertical =
-    state.preferences.direction === 'vertical' &&
+    direction === 'vertical' &&
     ['cbz', 'cbr', 'pdf', 'images'].includes(item.format) &&
     !book &&
     !artwork.active &&
     !detailMode;
+  const canSwipeLeft = rtl
+    ? reader.index > 0
+    : reader.index < item.pageCount - 1;
+  const canSwipeRight = rtl
+    ? reader.index < item.pageCount - 1
+    : reader.index > 0;
+  useReaderHardware({
+    keepAwake: state.preferences.keepAwake !== false,
+    volumePaging:
+      state.preferences.volumePaging !== false &&
+      sheet === null &&
+      !vertical,
+    onVolumeTurn: (delta) => go(reader.index + delta),
+  });
   useEffect(() => {
-    if (!chrome || sheet) return;
+    if (!chrome || sheet || scrubbing) return;
     const timer = setTimeout(() => setChrome(false), 6500);
     return () => clearTimeout(timer);
-  }, [chrome, sheet, reader.index]);
+  }, [chrome, sheet, scrubbing, reader.index]);
   useEffect(() => {
     if (!detailMode) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -108,9 +144,21 @@ export function ReaderSession({
     setResetToken((value) => value + 1);
     setChrome(true);
   }
-  function go(index: number) {
-    reader.setIndex(index);
-    setVerticalStart(index);
+  function go(index: number, visualDelta?: -1 | 0 | 1) {
+    const clamped = Math.max(0, Math.min(Math.max(0, item.pageCount - 1), index));
+    if (clamped === reader.index) return;
+    const delta =
+      visualDelta ??
+      (clamped > reader.index
+        ? direction === 'rtl'
+          ? -1
+          : 1
+        : direction === 'rtl'
+          ? 1
+          : -1);
+    setTurnDirection(delta);
+    reader.setIndex(clamped);
+    setVerticalStart(clamped);
     setChrome(!artwork.active);
     selectionFeedback();
   }
@@ -146,21 +194,21 @@ export function ReaderSession({
       `https://www.google.com/search?q=${encodeURIComponent(`${value} meaning`)}`,
     );
   };
+  const showFooter =
+    state.preferences.showReadingFooter !== false &&
+    !chrome &&
+    !artwork.active &&
+    !detailMode &&
+    sheet === null;
   return (
     <View
       onAccessibilityEscape={() =>
         detailMode ? closeFocus() : artwork.active ? closeArtwork() : back()
       }
-      style={[
-        styles.root,
-        book &&
-          reader.section?.kind !== 'image' &&
-          state.preferences.theme !== 'night' &&
-          styles.bookRoot,
-      ]}
+      style={[styles.root, rootBgStyle]}
     >
       <StatusBar
-        style={lightControls ? 'dark' : 'light'}
+        style={surface.isLight ? 'dark' : 'light'}
         hidden={artwork.active || detailMode || !chrome}
       />
       {vertical ? (
@@ -177,16 +225,14 @@ export function ReaderSession({
         />
       ) : reader.error ? (
         <View style={styles.center}>
-          <AppText tone={lightControls ? 'paper' : 'reader'}>
-            {reader.error}
-          </AppText>
+          <AppText style={statusTextStyle}>{reader.error}</AppText>
           <AppButton label="Retry page" onPress={reader.retry} />
           <AppButton label="Back to library" onPress={back} />
         </View>
       ) : !reader.section ? (
         <View style={styles.center}>
-          <ActivityIndicator color={color.accent.primary} />
-          <AppText tone={lightControls ? 'paper' : 'reader'}>
+          <ActivityIndicator color={surface.accent} />
+          <AppText style={statusTextStyle}>
             Opening {sectionLabel(item, false).toLowerCase()} {reader.index + 1}
             …
           </AppText>
@@ -199,12 +245,16 @@ export function ReaderSession({
           }
           detailMode={detailMode}
           resetToken={resetToken}
+          turnDirection={turnDirection}
+          animation={pageAnimation}
+          canSwipeLeft={canSwipeLeft}
+          canSwipeRight={canSwipeRight}
           uri={reader.section.uri}
           onTap={() => setChrome(!chrome)}
           onSwipe={(delta) =>
             go(
-              reader.index +
-                (state.preferences.direction === 'rtl' ? -delta : delta),
+              reader.index + (rtl ? -delta : delta),
+              delta > 0 ? 1 : -1,
             )
           }
         />
@@ -215,51 +265,66 @@ export function ReaderSession({
           section={reader.section}
           index={reader.index}
           count={item.pageCount}
+          initialScrollRatio={reader.initialScrollRatio}
+          onScrollRatio={reader.saveScrollRatio}
           onChromeToggle={() => setChrome((value) => !value)}
           searchablePdf={item.format === 'pdf'}
           onWordLookup={lookUpWord}
+          turnDirection={turnDirection}
+          animation={pageAnimation}
         />
       )}
+      <ReadingFooter
+        visible={showFooter}
+        index={reader.index}
+        count={item.pageCount}
+        sectionLabel={sectionLabel(item, false)}
+        rtl={rtl}
+        theme={activeTheme}
+      />
       {detailMode && (
         <DetailControls
           exit={closeFocus}
           reset={() => setResetToken((value) => value + 1)}
         />
       )}
-      {chrome && !artwork.active && !detailMode && (
-        <ReaderControls
-          title={readableTitle(item)}
-          index={reader.index}
-          count={item.pageCount}
-          back={back}
-          go={go}
-          chapters={() =>
-            !book || item.format === 'pdf'
-              ? setSheet('pages')
-              : router.push({
-                  pathname: '/series/[seriesId]/chapters',
-                  params: { seriesId: item.id },
-                })
-          }
-          settings={() => setSheet('settings')}
-          note={() => setSheet('note')}
-          bookmark={() => void bookmark()}
-          bookmarked={Boolean(currentBookmark)}
-          onArtwork={openArtwork}
-          onFocus={openFocus}
-          sectionLabel={sectionLabel(item, false)}
-          supportsArtwork={reader.section?.kind === 'image'}
-          light={lightControls}
-        />
-      )}
-      {artwork.active && chrome && (
+      <ReaderControls
+        visible={chrome && !artwork.active && !detailMode}
+        title={readableTitle(item)}
+        index={reader.index}
+        count={item.pageCount}
+        back={back}
+        go={go}
+        chapters={() =>
+          !book || item.format === 'pdf'
+            ? setSheet('pages')
+            : router.push({
+                pathname: '/series/[seriesId]/chapters',
+                params: { seriesId: item.id },
+              })
+        }
+        settings={() => setSheet('settings')}
+        note={() => setSheet('note')}
+        bookmark={() => void bookmark()}
+        bookmarked={Boolean(currentBookmark)}
+        onArtwork={openArtwork}
+        onFocus={openFocus}
+        sectionLabel={sectionLabel(item, false)}
+        supportsArtwork={reader.section?.kind === 'image'}
+        rtl={rtl}
+        theme={activeTheme}
+        onScrubChange={setScrubbing}
+      />
+      {artwork.active && (
         <ArtworkControls
+          visible={chrome}
           index={reader.index}
           count={item.pageCount}
           go={go}
           exit={closeArtwork}
           fitWidth={artworkFitWidth}
           toggleFit={() => setArtworkFitWidth((value) => !value)}
+          rtl={rtl}
         />
       )}
       {(saveError || artwork.error) && (
@@ -341,14 +406,16 @@ export function ReaderSession({
                     label="Readable text"
                     selected={!originalPdf}
                     onPress={() => {
-                      setOriginalPdf(false);
+                      void setBookPrefs(item.id, { originalPdf: false });
                       setDetailMode(false);
                     }}
                   />
                   <Chip
                     label="Original pages"
                     selected={originalPdf}
-                    onPress={() => setOriginalPdf(true)}
+                    onPress={() =>
+                      void setBookPrefs(item.id, { originalPdf: true })
+                    }
                   />
                 </View>
                 <AppText variant="bodySmall" tone="secondary">
@@ -375,10 +442,14 @@ export function ReaderSession({
                             : 'Ink'
                       }
                       selected={pageStyle === value}
-                      onPress={() => {
-                        if (item.format === 'pdf') setOriginalPdf(true);
-                        setPageStyle(value);
-                      }}
+                      onPress={() =>
+                        void setBookPrefs(item.id, {
+                          ...(item.format === 'pdf'
+                            ? { originalPdf: true }
+                            : {}),
+                          pageStyle: value,
+                        })
+                      }
                     />
                   ))}
                 </View>
@@ -391,15 +462,33 @@ export function ReaderSession({
             )}
             {(reader.section?.kind === 'image' || !book) && (
               <View style={styles.fitOptions}>
+                <AppText variant="label" style={styles.fullWidth}>
+                  Page flow for this title
+                </AppText>
+                <View style={styles.fullWidth}>
+                  <SegmentedControl
+                    options={
+                      [
+                        { value: 'ltr', label: 'Left to right' },
+                        { value: 'rtl', label: 'Right to left' },
+                        { value: 'vertical', label: 'Vertical' },
+                      ] satisfies { value: Direction; label: string }[]
+                    }
+                    value={direction}
+                    onChange={(next) =>
+                      void setBookPrefs(item.id, { direction: next })
+                    }
+                  />
+                </View>
                 <Chip
                   label="Fit page"
                   selected={!fitWidth}
-                  onPress={() => setFitWidth(false)}
+                  onPress={() => void setBookPrefs(item.id, { fitWidth: false })}
                 />
                 <Chip
                   label="Fit width"
                   selected={fitWidth}
-                  onPress={() => setFitWidth(true)}
+                  onPress={() => void setBookPrefs(item.id, { fitWidth: true })}
                 />
                 <AppText variant="bodySmall" tone="secondary">
                   Tap the edges to turn pages. Tap the center to hide controls.
@@ -418,6 +507,7 @@ export function ReaderSession({
 }
 const styles = StyleSheet.create({
   fitOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  fullWidth: { width: '100%' },
   root: { flex: 1, backgroundColor: color.background.reader },
   center: {
     flex: 1,
@@ -426,7 +516,6 @@ const styles = StyleSheet.create({
     gap: space[4],
     padding: space[6],
   },
-  bookRoot: { backgroundColor: color.background.paper },
   hint: {
     position: 'absolute',
     left: space[4],

@@ -16,6 +16,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { AudioPlaybackProvider } from '@/features/audio/context/AudioPlaybackProvider';
 import { initializeLibrary } from '@/services/localLibrary';
 import { color, space } from '@/theme';
 
@@ -58,23 +59,25 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <StatusBar style="light" />
-        <Stack
-          screenOptions={{ headerShown: false, contentStyle: styles.stack }}
-        >
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="(onboarding)" />
-          <Stack.Screen name="index" />
-          <Stack.Screen name="series/[seriesId]" />
-          <Stack.Screen name="reader/[documentId]" />
-          <Stack.Screen name="downloads" />
-          <Stack.Screen name="manga" />
-          <Stack.Screen name="audiobook/[documentId]" />
-          <Stack.Screen name="audiobooks" />
-          <Stack.Screen name="settings/index" />
-          <Stack.Screen name="settings/reader" />
-          <Stack.Screen name="settings/appearance" />
-        </Stack>
+        <AudioPlaybackProvider>
+          <StatusBar style="light" />
+          <Stack
+            screenOptions={{ headerShown: false, contentStyle: styles.stack }}
+          >
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="(onboarding)" />
+            <Stack.Screen name="index" />
+            <Stack.Screen name="series/[seriesId]" />
+            <Stack.Screen name="reader/[documentId]" />
+            <Stack.Screen name="downloads" />
+            <Stack.Screen name="manga" />
+            <Stack.Screen name="audiobook/[documentId]" />
+            <Stack.Screen name="audiobooks" />
+            <Stack.Screen name="settings/index" />
+            <Stack.Screen name="settings/reader" />
+            <Stack.Screen name="settings/appearance" />
+          </Stack>
+        </AudioPlaybackProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

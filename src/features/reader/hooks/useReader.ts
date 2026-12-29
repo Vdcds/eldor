@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LibraryItem, ReaderSection } from '@/types/library';
 import {
   createReaderAdapter,
   type ReaderOptions,
   type ReaderAdapter,
 } from '@/reader/adapters/localDocument';
-import { getLibrary, messageOf, recordProgress } from '@/services/localLibrary';
-import { pageIndex } from '@/services/libraryLogic';
+import {
+  flushPendingState,
+  getLibrary,
+  messageOf,
+  recordProgress,
+} from '@/services/localLibrary';
+import { clampScrollRatio, pageIndex } from '@/services/libraryLogic';
 export function useReader(
   item: LibraryItem,
   start?: string,
@@ -17,14 +22,22 @@ export function useReader(
     () => createReaderAdapter(item, { originalPdf, pageStyle }),
     [item, originalPdf, pageStyle],
   );
-  const [index, setIndex] = useState(() =>
-    pageIndex(
-      start !== undefined
-        ? Number(start)
-        : (getLibrary().state.progress[item.id]?.index ?? 0),
-      item.pageCount,
-    ),
+  const saved = getLibrary().state.progress[item.id];
+  const initialIndex = pageIndex(
+    start !== undefined ? Number(start) : (saved?.index ?? 0),
+    item.pageCount,
   );
+  const [index, setIndexState] = useState(initialIndex);
+  const [scrollSeed, setScrollSeed] = useState<{
+    index: number;
+    ratio: number;
+  }>(() => ({
+    index: initialIndex,
+    ratio:
+      start === undefined && saved?.index === initialIndex
+        ? clampScrollRatio(saved.scrollRatio)
+        : 0,
+  }));
   const [result, setResult] = useState<{
     adapter: ReaderAdapter;
     index: number;
@@ -41,6 +54,8 @@ export function useReader(
         if (active) {
           setResult({ adapter, index, attempt, section });
           void recordProgress(item, index);
+          adapter.prefetch(index + 1);
+          adapter.prefetch(index - 1);
         }
       })
       .catch((reason) => {
@@ -51,7 +66,29 @@ export function useReader(
       active = false;
     };
   }, [adapter, item, index, attempt]);
-  useEffect(() => () => adapter.destroy(), [adapter]);
+  useEffect(
+    () => () => {
+      adapter.destroy();
+      void flushPendingState();
+    },
+    [adapter],
+  );
+  const setIndex = useCallback(
+    (value: number) => {
+      const next = pageIndex(value, item.pageCount);
+      setIndexState((prev) => {
+        if (next !== prev) setScrollSeed({ index: next, ratio: 0 });
+        return next;
+      });
+    },
+    [item.pageCount],
+  );
+  const saveScrollRatio = useCallback(
+    (ratio: number) => {
+      void recordProgress(item, index, ratio);
+    },
+    [item, index],
+  );
   const current =
     result?.adapter === adapter &&
     result.index === index &&
@@ -61,9 +98,11 @@ export function useReader(
   return {
     adapter,
     index,
+    initialScrollRatio: scrollSeed.index === index ? scrollSeed.ratio : 0,
     section: current?.section,
     error: current?.error,
-    setIndex: (value: number) => setIndex(pageIndex(value, item.pageCount)),
+    setIndex,
+    saveScrollRatio,
     retry: () => setAttempt((value) => value + 1),
   };
 }

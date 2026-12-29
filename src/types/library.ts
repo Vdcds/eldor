@@ -15,7 +15,23 @@ export type LibraryItem = {
   coverUri: string;
 };
 export type Direction = 'ltr' | 'rtl' | 'vertical';
-export type Progress = { index: number; updatedAt: number };
+export type PageStyle = 'original' | 'clarity' | 'ink';
+export type ReaderTheme = 'paper' | 'sepia' | 'night' | 'oled';
+export type LineHeightPreset = 'compact' | 'comfortable' | 'relaxed';
+export type MarginPreset = 'narrow' | 'balanced' | 'wide';
+export type ProseFont = 'serif' | 'sans' | 'mono';
+export type PageTurnAnimation = 'slide' | 'curl' | 'none';
+export type Progress = {
+  index: number;
+  updatedAt: number;
+  scrollRatio?: number;
+};
+export type BookReaderPrefs = {
+  direction?: Direction;
+  originalPdf?: boolean;
+  pageStyle?: PageStyle;
+  fitWidth?: boolean;
+};
 export type Note = {
   id: string;
   itemId: string;
@@ -34,8 +50,16 @@ export type Region = {
 export type Preferences = {
   direction: Direction;
   fontSize: number;
-  theme: 'paper' | 'night';
+  theme: ReaderTheme;
+  lineHeight?: LineHeightPreset;
+  margins?: MarginPreset;
+  proseFont?: ProseFont;
+  pageAnimation?: PageTurnAnimation;
+  showReadingFooter?: boolean;
   haptics: boolean;
+  keepAwake?: boolean;
+  volumePaging?: boolean;
+  showSampleShelf?: boolean;
 };
 export type LocalState = {
   version: 1;
@@ -44,6 +68,7 @@ export type LocalState = {
   preferences: Preferences;
   progress: Record<string, Progress>;
   audioPositions?: Record<string, number>;
+  bookPrefs?: Record<string, BookReaderPrefs>;
   favorites: string[];
   notes: Note[];
   regions: Record<string, Region[]>;

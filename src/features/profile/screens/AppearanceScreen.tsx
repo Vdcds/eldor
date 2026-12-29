@@ -1,10 +1,12 @@
 import { Image } from 'expo-image';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { AppText, Screen, Surface } from '@/components/primitives';
 import { PageHeader } from '@/components/content/PageHeader';
+import { setPreferences, useLibrary } from '@/services/localLibrary';
 import { color, radii, space } from '@/theme';
 
 export function AppearanceScreen() {
+  const { state } = useLibrary();
   return (
     <Screen>
       <ScrollView contentContainerStyle={styles.content}>
@@ -34,11 +36,33 @@ export function AppearanceScreen() {
         <Surface style={styles.option}>
           <View style={styles.darkSwatch} />
           <View style={styles.copy}>
-            <AppText variant="h3">Paper reader</AppText>
+            <AppText variant="h3">Reader themes</AppText>
             <AppText variant="bodySmall" tone="secondary">
-              Choose paper or night in reading preferences.
+              Choose paper, warm sepia, night, or OLED black in reading
+              preferences.
             </AppText>
           </View>
+        </Surface>
+        <Surface style={styles.option}>
+          <View style={styles.copy}>
+            <AppText variant="h3">Sample shelf preview</AppText>
+            <AppText variant="bodySmall" tone="secondary">
+              Show the sample shelf toggle in Library even after importing
+              books.
+            </AppText>
+          </View>
+          <Switch
+            accessibilityLabel="Sample shelf preview"
+            value={Boolean(state.preferences.showSampleShelf)}
+            onValueChange={(showSampleShelf) =>
+              void setPreferences({ showSampleShelf })
+            }
+            trackColor={{
+              true: color.accent.muted,
+              false: color.border.subtle,
+            }}
+            thumbColor={color.accent.primary}
+          />
         </Surface>
       </ScrollView>
     </Screen>

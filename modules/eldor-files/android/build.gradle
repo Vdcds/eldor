@@ -6,7 +6,11 @@ group = 'expo.modules.eldorfiles'
 version = '1.0.0'
 android {
   namespace 'expo.modules.eldorfiles'
-  defaultConfig { versionCode 1; versionName '1.0.0' }
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'consumer-rules.pro'
+  }
 }
 dependencies {
   implementation 'me.zhanghai.android.libarchive:library:1.1.6'

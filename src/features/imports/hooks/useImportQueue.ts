@@ -2,9 +2,11 @@ import { useSyncExternalStore } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
 import { nativeFiles, requireFiles } from '@/services/nativeFiles';
 import {
+  backupLibraryStateNow,
   getLibrary,
   messageOf,
   refreshLibrary,
+  restoreLibraryState,
   setLibraryFolder,
 } from '@/services/localLibrary';
 import { successFeedback } from '@/services/feedback';
@@ -184,6 +186,11 @@ async function setUpLibrary(restore: boolean) {
     await setLibraryFolder(libraryUri);
     snapshot = { ...snapshot, busy: true, error: null };
     emit();
+    if (restore) {
+      await restoreLibraryState(libraryUri).catch(() => false);
+    } else {
+      await backupLibraryStateNow().catch(() => false);
+    }
     const items = JSON.parse(await files.scanFolder(libraryUri)) as {
       uri: string;
       name: string;

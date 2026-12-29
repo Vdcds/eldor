@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { FlatList, StyleSheet, View } from 'react-native';
 import {
@@ -8,13 +9,30 @@ import {
 } from '@/components/primitives';
 import { PageHeader } from '@/components/content/PageHeader';
 import { BookRow } from '@/components/content/BookRow';
-import { useLibrary } from '@/services/localLibrary';
+import {
+  backupLibraryStateNow,
+  messageOf,
+  useLibrary,
+} from '@/services/localLibrary';
 import { formatBytes, readingItems } from '@/services/libraryLogic';
 import { space } from '@/theme';
 export function DownloadsScreen() {
   const router = useRouter();
-  const { items: allItems } = useLibrary();
+  const { items: allItems, state } = useLibrary();
   const items = readingItems(allItems);
+  const [backupMessage, setBackupMessage] = useState('');
+  async function backUpNow() {
+    try {
+      const ok = await backupLibraryStateNow();
+      setBackupMessage(
+        ok
+          ? 'Reading progress, bookmarks, notes and listening positions saved to Eldor Library.'
+          : 'Connect Eldor Library from Import to back up reading state.',
+      );
+    } catch (error) {
+      setBackupMessage(messageOf(error));
+    }
+  }
   return (
     <Screen>
       <View style={styles.header}>
@@ -32,6 +50,17 @@ export function DownloadsScreen() {
             {formatBytes(items.reduce((sum, item) => sum + item.bytes, 0))} of
             original files · Extracted pages may use additional space.
           </AppText>
+          {state.libraryFolderUri ? (
+            <AppText variant="metadata" tone="brand">
+              Eldor Library backup active · Progress and notes mirror
+              automatically.
+            </AppText>
+          ) : null}
+          {backupMessage ? (
+            <AppText variant="metadata" tone="secondary">
+              {backupMessage}
+            </AppText>
+          ) : null}
         </View>
       </View>
       <FlatList
@@ -48,6 +77,13 @@ export function DownloadsScreen() {
       />
       <View style={styles.actions}>
         <AppButton label="Add files" onPress={() => router.push('/import')} />
+        {state.libraryFolderUri ? (
+          <AppButton
+            label="Back up reading state now"
+            variant="secondary"
+            onPress={() => void backUpNow()}
+          />
+        ) : null}
         <AppButton
           label="Browse MangaDex"
           variant="secondary"

@@ -2,27 +2,29 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { AppButton, AppText } from '@/components/primitives';
-import { color, space } from '@/theme';
+import { color, readerSurfaceTheme, space } from '@/theme';
 import { bookScript } from '../utils/bookDocument';
 import type { BookWebViewProps } from './BookWebView.types';
 
 export function BookWebView({
   source,
   css,
-  night,
+  theme,
   lookup,
+  initialScrollRatio = 0,
   onMessage,
 }: BookWebViewProps) {
-  const ref = useRef<WebView>(null);
+  const ref = useRef<WebView<object>>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const script = bookScript(css, lookup);
+  const surface = readerSurfaceTheme(theme);
+  const script = bookScript(css, lookup, initialScrollRatio);
   useEffect(() => {
     ref.current?.injectJavaScript(script);
   }, [script]);
   return (
-    <View style={[styles.root, night ? styles.night : styles.paper]}>
-      <WebView
+    <View style={[styles.root, { backgroundColor: surface.background }]}>
+      <WebView<object>
         ref={ref}
         source={source}
         style={styles.web}
@@ -58,14 +60,14 @@ export function BookWebView({
       />
       {loading && (
         <View pointerEvents="none" style={styles.loading}>
-          <ActivityIndicator
-            color={night ? color.accent.primary : color.text.paper}
-          />
+          <ActivityIndicator color={surface.accent} />
         </View>
       )}
       {error && (
         <View style={styles.error}>
-          <AppText tone={night ? 'reader' : 'paper'}>{error}</AppText>
+          <AppText style={[styles.errorText, { color: surface.ink }]}>
+            {error}
+          </AppText>
           <AppButton label="Retry page" onPress={() => ref.current?.reload()} />
         </View>
       )}
@@ -75,8 +77,6 @@ export function BookWebView({
 const styles = StyleSheet.create({
   root: { flex: 1 },
   web: { flex: 1, backgroundColor: color.transparent },
-  night: { backgroundColor: color.background.reader },
-  paper: { backgroundColor: color.background.paper },
   loading: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
@@ -89,4 +89,5 @@ const styles = StyleSheet.create({
     right: space[6],
     gap: space[4],
   },
+  errorText: { textAlign: 'center' },
 });

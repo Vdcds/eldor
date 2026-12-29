@@ -1,28 +1,61 @@
+import { useEffect } from 'react';
 import { ChevronLeft, ChevronRight, Maximize, X } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/primitives';
-import { color, radii, space } from '@/theme';
+import { color, motion, radii, space } from '@/theme';
 import { ReaderAction } from './ReaderControls';
 
 export function ArtworkControls({
+  visible = true,
   index,
   count,
   go,
   exit,
   fitWidth,
   toggleFit,
+  rtl = false,
 }: {
+  visible?: boolean;
   index: number;
   count: number;
   go: (index: number) => void;
   exit: () => void;
   fitWidth: boolean;
   toggleFit: () => void;
+  rtl?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const progress = useSharedValue(visible ? 1 : 0);
+
+  useEffect(() => {
+    progress.set(
+      withTiming(visible ? 1 : 0, {
+        duration: motion.fade,
+        easing: Easing.out(Easing.cubic),
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [progress, visible]);
+
+  const animated = useAnimatedStyle(() => ({
+    opacity: progress.get(),
+    transform: [{ translateY: (1 - progress.get()) * 16 }],
+  }));
+
+  const leftDisabled = rtl ? index >= count - 1 : index === 0;
+  const rightDisabled = rtl ? index === 0 : index >= count - 1;
+
   return (
-    <View
+    <Animated.View
+      pointerEvents={visible ? 'auto' : 'none'}
       style={[
         styles.bar,
         {
@@ -30,6 +63,7 @@ export function ArtworkControls({
           left: Math.max(insets.left, space[2]),
           right: Math.max(insets.right, space[2]),
         },
+        animated,
       ]}
     >
       <ReaderAction icon={X} label="Exit artwork" onPress={exit} />
@@ -41,21 +75,22 @@ export function ArtworkControls({
       <View style={styles.position}>
         <AppText variant="metadata" tone="reader">
           {index + 1} / {count}
+          {rtl ? ' · RTL' : ''}
         </AppText>
       </View>
       <ReaderAction
         icon={ChevronLeft}
-        label="Previous"
-        disabled={index === 0}
-        onPress={() => go(index - 1)}
+        label={rtl ? 'Next' : 'Previous'}
+        disabled={leftDisabled}
+        onPress={() => go(rtl ? index + 1 : index - 1)}
       />
       <ReaderAction
         icon={ChevronRight}
-        label="Next"
-        disabled={index >= count - 1}
-        onPress={() => go(index + 1)}
+        label={rtl ? 'Previous' : 'Next'}
+        disabled={rightDisabled}
+        onPress={() => go(rtl ? index - 1 : index + 1)}
       />
-    </View>
+    </Animated.View>
   );
 }
 const styles = StyleSheet.create({

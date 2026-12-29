@@ -1,4 +1,12 @@
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
@@ -15,7 +23,8 @@ import Slider from '@react-native-community/slider';
 import { AppText } from '@/components/primitives';
 import { Tactile } from '@/components/primitives/Tactile';
 import type { LucideIcon } from 'lucide-react-native';
-import { color, radii, space } from '@/theme';
+import type { ReaderTheme } from '@/types/library';
+import { motion, radii, readerSurfaceTheme, space } from '@/theme';
 
 export function ReaderAction({
   icon: Icon,
@@ -23,15 +32,24 @@ export function ReaderAction({
   onPress,
   selected = false,
   disabled = false,
-  light = false,
+  theme = 'night',
 }: {
   icon: LucideIcon;
   label: string;
   onPress: () => void;
   selected?: boolean;
   disabled?: boolean;
-  light?: boolean;
+  theme?: ReaderTheme;
 }) {
+  const surface = readerSurfaceTheme(theme);
+  const iconColor = selected ? surface.accent : surface.ink;
+  const labelStyle = useMemo(() => ({ color: surface.ink }), [surface.ink]);
+  const selectedBg = useMemo(
+    () => ({
+      backgroundColor: surface.isLight ? surface.selection : surface.background,
+    }),
+    [surface.background, surface.isLight, surface.selection],
+  );
   return (
     <Tactile
       accessibilityLabel={label}
@@ -43,31 +61,10 @@ export function ReaderAction({
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[
-        styles.action,
-        selected &&
-          (light ? styles.actionSelectedLight : styles.actionSelected),
-        disabled && styles.disabled,
-      ]}
+      style={[styles.action, selected && selectedBg, disabled && styles.disabled]}
     >
-      <Icon
-        size={21}
-        color={
-          selected
-            ? light
-              ? color.text.paperSecondary
-              : color.accent.primary
-            : light
-              ? color.text.paper
-              : color.text.reader
-        }
-        strokeWidth={selected ? 2.2 : 1.8}
-      />
-      <AppText
-        variant="metadata"
-        tone={light ? 'paper' : 'reader'}
-        style={styles.actionLabel}
-      >
+      <Icon size={21} color={iconColor} strokeWidth={selected ? 2.2 : 1.8} />
+      <AppText variant="metadata" style={[styles.actionLabel, labelStyle]}>
         {label}
       </AppText>
     </Tactile>
@@ -75,6 +72,7 @@ export function ReaderAction({
 }
 
 export function ReaderControls({
+  visible = true,
   title,
   index,
   count,
@@ -89,8 +87,11 @@ export function ReaderControls({
   onFocus,
   sectionLabel,
   supportsArtwork,
-  light = false,
+  rtl = false,
+  theme = 'night',
+  onScrubChange,
 }: {
+  visible?: boolean;
   title: string;
   index: number;
   count: number;
@@ -105,37 +106,94 @@ export function ReaderControls({
   onFocus: () => void;
   sectionLabel: string;
   supportsArtwork: boolean;
-  light?: boolean;
+  rtl?: boolean;
+  theme?: ReaderTheme;
+  onScrubChange?: (scrubbing: boolean) => void;
 }) {
   const insets = useSafeAreaInsets();
+  const surface = readerSurfaceTheme(theme);
+  const [scrubIndex, setScrubIndex] = useState<number | null>(null);
+  const progress = useSharedValue(visible ? 1 : 0);
+
+  useEffect(() => {
+    progress.set(
+      withTiming(visible ? 1 : 0, {
+        duration: motion.fade,
+        easing: Easing.out(Easing.cubic),
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [progress, visible]);
+
+  const topAnimated = useAnimatedStyle(() => ({
+    opacity: progress.get(),
+    transform: [{ translateY: (1 - progress.get()) * -18 }],
+  }));
+
+  const bottomAnimated = useAnimatedStyle(() => ({
+    opacity: progress.get(),
+    transform: [{ translateY: (1 - progress.get()) * 18 }],
+  }));
+
+  const maxIndex = Math.max(0, count - 1);
+  const displayIndex = scrubIndex ?? index;
+  const sliderValue = rtl ? maxIndex - displayIndex : displayIndex;
+  const toPageIndex = (raw: number) => {
+    const rounded = Math.max(0, Math.min(maxIndex, Math.round(raw)));
+    return rtl ? maxIndex - rounded : rounded;
+  };
+  const percent =
+    count > 0 ? Math.round(((displayIndex + 1) / Math.max(1, count)) * 100) : 0;
+
+  const leftDisabled = rtl ? index >= maxIndex : index === 0;
+  const rightDisabled = rtl ? index === 0 : index >= maxIndex;
+  const onLeftPress = () => go(rtl ? index + 1 : index - 1);
+  const onRightPress = () => go(rtl ? index - 1 : index + 1);
+
+  const surfaceChromeStyle = useMemo(
+    () => ({
+      backgroundColor: surface.surface,
+      borderColor: surface.border,
+    }),
+    [surface.border, surface.surface],
+  );
+  const titleStyle = useMemo(() => ({ color: surface.ink }), [surface.ink]);
+  const subtitleStyle = useMemo(
+    () => ({ color: surface.muted }),
+    [surface.muted],
+  );
+  const dividerStyle = useMemo(
+    () => ({
+      backgroundColor: surface.border,
+      opacity: surface.isLight ? 0.9 : 0.65,
+    }),
+    [surface.border, surface.isLight],
+  );
+
   return (
     <>
-      <View
+      <Animated.View
+        pointerEvents={visible ? 'auto' : 'none'}
         style={[
           styles.top,
-          light && styles.topLight,
+          surfaceChromeStyle,
           { paddingTop: Math.max(insets.top, space[3]) },
+          topAnimated,
         ]}
       >
         <ReaderAction
           icon={ArrowLeft}
           label="Back"
           onPress={back}
-          light={light}
+          theme={theme}
         />
         <View style={styles.title}>
-          <AppText
-            variant="label"
-            tone={light ? 'paper' : 'reader'}
-            numberOfLines={1}
-          >
+          <AppText variant="label" style={titleStyle} numberOfLines={1}>
             {title}
           </AppText>
-          <AppText
-            variant="metadata"
-            tone={light ? 'paperSecondary' : 'reader'}
-          >
-            {sectionLabel} {index + 1} of {count}
+          <AppText variant="metadata" style={subtitleStyle}>
+            {sectionLabel} {displayIndex + 1} of {count}
+            {rtl ? ' · RTL' : ''}
           </AppText>
         </View>
         <ReaderAction
@@ -143,84 +201,106 @@ export function ReaderControls({
           label="Bookmark"
           selected={bookmarked}
           onPress={bookmark}
-          light={light}
+          theme={theme}
         />
-      </View>
-      <View
+      </Animated.View>
+      <Animated.View
+        pointerEvents={visible ? 'auto' : 'none'}
         style={[
-          styles.bottom,
-          light && styles.bottomLight,
+          styles.bottomWrap,
           { bottom: Math.max(insets.bottom, space[3]) },
+          bottomAnimated,
         ]}
       >
-        <View style={styles.paging}>
-          <ReaderAction
-            icon={ChevronLeft}
-            label="Previous"
-            disabled={index === 0}
-            onPress={() => go(index - 1)}
-            light={light}
-          />
-          <Slider
-            style={styles.slider}
-            minimumValue={0}
-            maximumValue={Math.max(1, count - 1)}
-            step={1}
-            value={index}
-            onSlidingComplete={go}
-            disabled={count <= 1}
-            minimumTrackTintColor={
-              light ? color.text.paperSecondary : color.accent.primary
-            }
-            maximumTrackTintColor={
-              light ? color.border.subtle : color.text.secondary
-            }
-            thumbTintColor={
-              light ? color.text.paperSecondary : color.accent.primary
-            }
-            accessibilityLabel="Reading position"
-          />
-          <ReaderAction
-            icon={ChevronRight}
-            label="Next"
-            disabled={index === count - 1}
-            onPress={() => go(index + 1)}
-            light={light}
-          />
-        </View>
-        <View style={[styles.divider, light && styles.dividerLight]} />
-        <View style={styles.tools}>
-          <ReaderAction
-            icon={List}
-            label={`${sectionLabel}s`}
-            onPress={chapters}
-            light={light}
-          />
-          {supportsArtwork && (
+        {scrubIndex !== null && (
+          <View style={[styles.scrubPill, surfaceChromeStyle]}>
+            <AppText variant="label" style={titleStyle}>
+              {sectionLabel} {scrubIndex + 1} of {count}
+            </AppText>
+            <AppText variant="metadata" style={subtitleStyle}>
+              {percent}%{rtl ? ' · Right to left' : ''}
+            </AppText>
+          </View>
+        )}
+        <View style={[styles.bottom, surfaceChromeStyle]}>
+          <View style={styles.paging}>
             <ReaderAction
-              icon={RectangleHorizontal}
-              label="Artwork"
-              onPress={onArtwork}
-              light={light}
+              icon={ChevronLeft}
+              label={rtl ? 'Next' : 'Previous'}
+              disabled={leftDisabled}
+              onPress={onLeftPress}
+              theme={theme}
             />
-          )}
-          {supportsArtwork && (
-            <ReaderAction icon={ScanSearch} label="Focus" onPress={onFocus} />
-          )}
-          <ReaderAction
-            icon={StickyNote}
-            label="Note"
-            onPress={note}
-            light={light}
-          />
-          <ReaderAction
-            icon={Settings2}
-            label="Options"
-            onPress={settings}
-            light={light}
-          />
+            <Slider
+              style={styles.slider}
+              minimumValue={0}
+              maximumValue={Math.max(1, maxIndex)}
+              step={1}
+              value={sliderValue}
+              onSlidingStart={() => {
+                setScrubIndex(index);
+                onScrubChange?.(true);
+              }}
+              onValueChange={(raw) => setScrubIndex(toPageIndex(raw))}
+              onSlidingComplete={(raw) => {
+                const target = toPageIndex(raw);
+                setScrubIndex(null);
+                onScrubChange?.(false);
+                go(target);
+              }}
+              disabled={count <= 1}
+              minimumTrackTintColor={rtl ? surface.border : surface.accent}
+              maximumTrackTintColor={rtl ? surface.accent : surface.border}
+              thumbTintColor={surface.accent}
+              accessibilityLabel="Reading position"
+            />
+            <ReaderAction
+              icon={ChevronRight}
+              label={rtl ? 'Previous' : 'Next'}
+              disabled={rightDisabled}
+              onPress={onRightPress}
+              theme={theme}
+            />
+          </View>
+          <View style={[styles.divider, dividerStyle]} />
+          <View style={styles.tools}>
+            <ReaderAction
+              icon={List}
+              label={`${sectionLabel}s`}
+              onPress={chapters}
+              theme={theme}
+            />
+            {supportsArtwork && (
+              <ReaderAction
+                icon={RectangleHorizontal}
+                label="Artwork"
+                onPress={onArtwork}
+                theme={theme}
+              />
+            )}
+            {supportsArtwork && (
+              <ReaderAction
+                icon={ScanSearch}
+                label="Focus"
+                onPress={onFocus}
+                theme={theme}
+              />
+            )}
+            <ReaderAction
+              icon={StickyNote}
+              label="Note"
+              onPress={note}
+              theme={theme}
+            />
+            <ReaderAction
+              icon={Settings2}
+              label="Options"
+              onPress={settings}
+              theme={theme}
+            />
+          </View>
         </View>
-      </View>
+      </Animated.View>
     </>
   );
 }
@@ -235,13 +315,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space[3],
     paddingBottom: space[3],
-    backgroundColor: color.reader.surface,
     borderBottomWidth: 1,
-    borderBottomColor: color.border.subtle,
-  },
-  topLight: {
-    backgroundColor: color.background.paper,
-    borderBottomColor: color.border.subtle,
   },
   title: {
     flex: 1,
@@ -249,30 +323,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[3],
     gap: space[1],
   },
-  bottom: {
+  bottomWrap: {
     position: 'absolute',
     left: space[4],
     right: space[4],
+    gap: space[2],
+  },
+  scrubPill: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    paddingHorizontal: space[4],
+    paddingVertical: space[2],
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  bottom: {
     paddingHorizontal: space[2],
     paddingVertical: space[1],
     borderRadius: radii.lg,
-    backgroundColor: color.reader.surface,
     borderWidth: 1,
-    borderColor: color.border.subtle,
-  },
-  bottomLight: {
-    backgroundColor: color.background.paper,
-    borderColor: color.border.subtle,
   },
   paging: { flexDirection: 'row', alignItems: 'center' },
   tools: { flexDirection: 'row', justifyContent: 'space-around' },
   divider: {
     height: 1,
-    backgroundColor: color.text.secondary,
-    opacity: 0.24,
     marginHorizontal: space[3],
   },
-  dividerLight: { backgroundColor: color.border.subtle, opacity: 1 },
   slider: { flex: 1 },
   action: {
     minWidth: 52,
@@ -283,8 +361,6 @@ const styles = StyleSheet.create({
     padding: space[1],
     borderRadius: radii.md,
   },
-  actionSelected: { backgroundColor: color.background.reader },
-  actionSelectedLight: { backgroundColor: color.reader.focusTint },
   actionLabel: { fontSize: 10 },
   disabled: { opacity: 0.35 },
 });

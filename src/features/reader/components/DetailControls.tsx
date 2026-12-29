@@ -1,8 +1,16 @@
+import { useEffect } from 'react';
 import { Maximize, X } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/primitives';
-import { color, radii, space } from '@/theme';
+import { color, motion, radii, space } from '@/theme';
 import { ReaderAction } from './ReaderControls';
 
 export function DetailControls({
@@ -13,8 +21,31 @@ export function DetailControls({
   reset: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const progress = useSharedValue(0);
+
+  useEffect(() => {
+    progress.set(
+      withTiming(1, {
+        duration: motion.fade,
+        easing: Easing.out(Easing.cubic),
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [progress]);
+
+  const animated = useAnimatedStyle(() => ({
+    opacity: progress.get(),
+    transform: [{ translateY: (1 - progress.get()) * 16 }],
+  }));
+
   return (
-    <View style={[styles.bar, { bottom: Math.max(insets.bottom, space[3]) }]}>
+    <Animated.View
+      style={[
+        styles.bar,
+        { bottom: Math.max(insets.bottom, space[3]) },
+        animated,
+      ]}
+    >
       <ReaderAction icon={X} label="Exit focus" onPress={exit} />
       <View style={styles.copy}>
         <AppText variant="label" tone="reader">
@@ -25,7 +56,7 @@ export function DetailControls({
         </AppText>
       </View>
       <ReaderAction icon={Maximize} label="Whole page" onPress={reset} />
-    </View>
+    </Animated.View>
   );
 }
 const styles = StyleSheet.create({

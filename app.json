@@ -2,7 +2,7 @@
   "expo": {
     "name": "Eldor",
     "slug": "eldor",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "orientation": "default",
     "scheme": "eldor",
     "userInterfaceStyle": "dark",
@@ -13,7 +13,7 @@
     "android": {
       "predictiveBackGestureEnabled": false,
       "package": "app.eldor.reader",
-      "versionCode": 4,
+      "versionCode": 5,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/runtime/eldor-splash-mark.png",
@@ -53,7 +53,11 @@
         {
           "initialOrientation": "PORTRAIT_UP"
         }
-      ]
+      ],
+      "expo-asset",
+      "expo-font",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true

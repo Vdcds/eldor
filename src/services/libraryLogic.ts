@@ -1,4 +1,10 @@
-import type { LibraryItem, LocalState, ReadingKind } from '@/types/library';
+import type {
+  Direction,
+  LibraryItem,
+  LocalState,
+  Note,
+  ReadingKind,
+} from '@/types/library';
 export const initialState: LocalState = {
   version: 1,
   onboarded: false,
@@ -6,10 +12,19 @@ export const initialState: LocalState = {
     direction: 'ltr',
     fontSize: 18,
     theme: 'paper',
+    lineHeight: 'comfortable',
+    margins: 'balanced',
+    proseFont: 'serif',
+    pageAnimation: 'slide',
+    showReadingFooter: true,
     haptics: true,
+    keepAwake: true,
+    volumePaging: true,
+    showSampleShelf: false,
   },
   progress: {},
   audioPositions: {},
+  bookPrefs: {},
   favorites: [],
   notes: [],
   regions: {},
@@ -23,6 +38,75 @@ export function normalizeState(value: Partial<LocalState>): LocalState {
     ...initialState,
     ...value,
     preferences: { ...initialState.preferences, ...value.preferences },
+    audioPositions: { ...value.audioPositions },
+    bookPrefs: { ...value.bookPrefs },
+    progress: { ...value.progress },
+    regions: { ...value.regions },
+    favorites: Array.isArray(value.favorites) ? value.favorites : [],
+    notes: Array.isArray(value.notes) ? value.notes : [],
+  };
+}
+export function clampScrollRatio(value?: number) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, Math.round(value * 1000) / 1000));
+}
+export function resolveDirection(
+  item: LibraryItem,
+  state: LocalState,
+): Direction {
+  const override = state.bookPrefs?.[item.id]?.direction;
+  if (override) return override;
+  if (
+    readingKindOf(item) === 'manga' &&
+    state.preferences.direction === 'ltr'
+  ) {
+    return 'rtl';
+  }
+  return state.preferences.direction;
+}
+export function mergeRestoredState(
+  current: LocalState,
+  rawBackup: Partial<LocalState>,
+): LocalState {
+  const backup = normalizeState(rawBackup);
+  const progress = { ...backup.progress };
+  for (const [id, entry] of Object.entries(current.progress)) {
+    const existing = progress[id];
+    if (!existing || entry.updatedAt >= existing.updatedAt) {
+      progress[id] = entry;
+    }
+  }
+  const audioPositions = { ...backup.audioPositions };
+  for (const [id, seconds] of Object.entries(current.audioPositions ?? {})) {
+    if (seconds > 0 || audioPositions[id] === undefined) {
+      audioPositions[id] = seconds;
+    }
+  }
+  const bookPrefs = { ...backup.bookPrefs };
+  for (const [id, prefs] of Object.entries(current.bookPrefs ?? {})) {
+    bookPrefs[id] = { ...bookPrefs[id], ...prefs };
+  }
+  const notesById = new Map<string, Note>();
+  for (const note of backup.notes) notesById.set(note.id, note);
+  for (const note of current.notes) notesById.set(note.id, note);
+  const favorites = Array.from(
+    new Set([...backup.favorites, ...current.favorites]),
+  );
+  return {
+    ...backup,
+    ...current,
+    onboarded: current.onboarded || backup.onboarded,
+    libraryFolderUri: current.libraryFolderUri ?? backup.libraryFolderUri,
+    preferences: {
+      ...backup.preferences,
+      ...current.preferences,
+    },
+    progress,
+    audioPositions,
+    bookPrefs,
+    favorites,
+    notes: Array.from(notesById.values()),
+    regions: { ...backup.regions, ...current.regions },
   };
 }
 export function pageIndex(index: number, count: number) {

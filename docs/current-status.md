@@ -78,3 +78,22 @@
 Current limits: no Android device/emulator is connected, so actual PDF imports, raster output, touch gestures, rotation, safe areas and native WebView behavior still need physical-phone verification. The attachment contained screenshots, not the failing PDF itself. Existing PDFs without extracted text need re-importing for Readable text; Original pages works from the existing source copy. Scanned/complex layouts should use Original pages. Focus is manual, and clarity controls cannot reconstruct missing source detail. PDF view/appearance/fitting are reader-session choices. Historical validation/Doctor failures above are superseded by this pass's results.
 
 APK SHA-256: `2ca593c06d7ff47c515d7b2ceeff14ea13ed5813b60c3eb554ec30f4b34bf8bd`. File size: 148,293,707 bytes.
+
+## Reader & Audiobook Craft + SDK 58 pass (0.5.0)
+
+- Upgraded to Expo SDK 58 (`58.1.5`), React 19.3, React Native 0.88.2, and aligned Expo packages so Expo Go on SDK 58 runs directly.
+- Reader craft & animations:
+  - Interactive finger-follow swipe page turns with boundary rubber-banding, selectable **Slide**, **Page Curl** (3D perspective tilt), and **Instant** page-turn modes in `ZoomPage`, plus chapter-turn animations in `BookPage`.
+  - Smooth Reanimated fade/slide transitions on `ReaderControls`, `ArtworkControls`, and `DetailControls`.
+  - Live page-preview pill while scrubbing the reader slider and mirrored RTL controls/track for manga.
+  - Added **Warm Sepia** and **OLED True Black** reader themes alongside **Warm Paper** and **Night**, plus **Serif / Sans / Mono** typeface, **Compact / Normal / Relaxed** line spacing, and **Narrow / Balanced / Wide** page margin controls.
+  - Added a toggleable minimal `ReadingFooter` (progress bar, page/chapter percentage, clock) when reader chrome is hidden.
+  - Fixed upward scrolling in `ContinuousPages`, persisted per-book reader prefs & auto-RTL for manga, added intra-chapter scroll resume, volume-key paging + keep-awake, tucked the sample shelf preview behind Settings (when library is non-empty), and added lossless `Eldor Library` state backup/restore.
+- Audiobook craft:
+  - Persistent `AudioPlaybackProvider` and app-wide `MiniAudioPlayer` with a hairline top progress bar and sleep-timer indicator.
+  - Added `h:mm:ss` elapsed/remaining time formatting, finer playback speeds (`0.8×`–`2.5×`), and an automatic sleep timer (`15 / 30 / 45 / 60 min` or `End of track`).
+- Static verification: `pnpm typecheck`, `pnpm lint` (0 errors/warnings), `pnpm lint:design`, 20/20 unit tests, static web export (29 routes), and Expo Doctor (20/20) passed.
+- Standalone `0.5.0` (versionCode 5) release APK built at `releases/eldor-0.5.0.apk` (with PDFBox optional `JP2Decoder` consumer ProGuard rule in `modules/eldor-files/android/consumer-rules.pro`) and verified with `apksigner` v2.
+- Published GitHub Release `v0.5.0` on `Vdcds/eldor` and launched the live marketing site at `https://eldor-web-nine.vercel.app` (`Vdcds/eldor-web`).
+
+APK SHA-256: `f5e4369ecac755485b24343b513195f0ce64938b3b38e08fd896bb5e4569a960`. File size: 137,555,935 bytes (131 MB).

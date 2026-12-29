@@ -1,10 +1,18 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
 import type { ReadingKind } from '@/types/library';
 export type ImportProgress = { name: string; stage: string; pages: number };
-type Events = { onImportProgress: (event: ImportProgress) => void };
+export type VolumeKeyEvent = { direction: 'up' | 'down' };
+type Events = {
+  onImportProgress: (event: ImportProgress) => void;
+  onVolumeKey: (event: VolumeKeyEvent) => void;
+};
 declare class FilesModule extends NativeModule<Events> {
   readState(): Promise<string>;
   writeState(json: string): Promise<void>;
+  readLibraryBackup(libraryUri: string): Promise<string | null>;
+  writeLibraryBackup(libraryUri: string, json: string): Promise<void>;
+  setKeepAwake(enabled: boolean): void;
+  setVolumePagingEnabled(enabled: boolean): void;
   list(): Promise<string>;
   remove(id: string): Promise<void>;
   setReadingKind(id: string, kind: ReadingKind): Promise<void>;

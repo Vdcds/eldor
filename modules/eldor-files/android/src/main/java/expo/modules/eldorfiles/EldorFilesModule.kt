@@ -3,6 +3,9 @@ package expo.modules.eldorfiles
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.view.KeyEvent
+import android.view.Window
+import android.view.WindowManager
 import androidx.documentfile.provider.DocumentFile
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
@@ -18,13 +21,70 @@ import org.json.JSONObject
 class EldorFilesModule : Module() {
   private val files by lazy { LocalFiles(appContext.reactContext!!) }
   private val cancelled = AtomicBoolean(false)
+  private val volumePaging = AtomicBoolean(false)
   private val importLock = Mutex()
   private var folderPromise: Promise? = null
+  private var wrappedWindow: Window? = null
+  private var originalCallback: Window.Callback? = null
+
+  private fun updateVolumeCallback(enabled: Boolean) {
+    volumePaging.set(enabled)
+    val activity = appContext.currentActivity ?: return
+    activity.runOnUiThread {
+      val window = activity.window ?: return@runOnUiThread
+      if (enabled) {
+        if (wrappedWindow === window) return@runOnUiThread
+        unwrapVolumeCallback()
+        val delegate = window.callback ?: return@runOnUiThread
+        wrappedWindow = window
+        originalCallback = delegate
+        window.callback = VolumeKeyCallback(delegate, volumePaging) { direction ->
+          sendEvent("onVolumeKey", mapOf("direction" to direction))
+        }
+      } else {
+        unwrapVolumeCallback()
+      }
+    }
+  }
+
+  private fun unwrapVolumeCallback() {
+    val window = wrappedWindow
+    val original = originalCallback
+    if (window != null && original != null && window.callback is VolumeKeyCallback) {
+      window.callback = original
+    }
+    wrappedWindow = null
+    originalCallback = null
+  }
+
   override fun definition() = ModuleDefinition {
     Name("EldorFiles")
-    Events("onImportProgress")
+    Events("onImportProgress", "onVolumeKey")
     AsyncFunction("readState").SuspendBody { -> withContext(Dispatchers.IO) { files.readState() } }
     AsyncFunction("writeState").SuspendBody { json: String -> withContext(Dispatchers.IO) { files.writeState(json) } }
+    AsyncFunction("readLibraryBackup").SuspendBody { libraryUri: String ->
+      withContext(Dispatchers.IO) { files.readLibraryBackup(libraryUri) }
+    }
+    AsyncFunction("writeLibraryBackup").SuspendBody { libraryUri: String, json: String ->
+      withContext(Dispatchers.IO) { files.writeLibraryBackup(libraryUri, json) }
+    }
+    Function("setKeepAwake") { enabled: Boolean ->
+      val activity = appContext.currentActivity ?: return@Function
+      activity.runOnUiThread {
+        if (enabled) activity.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activity.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      }
+    }
+    Function("setVolumePagingEnabled") { enabled: Boolean ->
+      updateVolumeCallback(enabled)
+    }
+    OnDestroy {
+      volumePaging.set(false)
+      appContext.currentActivity?.runOnUiThread {
+        unwrapVolumeCallback()
+        appContext.currentActivity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      }
+    }
     AsyncFunction("list").SuspendBody { -> withContext(Dispatchers.IO) { files.list() } }
     AsyncFunction("remove").SuspendBody { id: String -> withContext(Dispatchers.IO) { files.remove(id) } }
     AsyncFunction("setReadingKind").SuspendBody { id: String, kind: String -> withContext(Dispatchers.IO) { files.setReadingKind(id, kind) } }
@@ -93,5 +153,26 @@ class EldorFilesModule : Module() {
       }
       scan(root, 0); result.toString()
     } }
+  }
+}
+
+private class VolumeKeyCallback(
+  private val delegate: Window.Callback,
+  private val enabled: AtomicBoolean,
+  private val onVolume: (String) -> Unit,
+) : Window.Callback by delegate {
+  override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
+    if (event != null && enabled.get()) {
+      val direction = when (event.keyCode) {
+        KeyEvent.KEYCODE_VOLUME_UP -> "up"
+        KeyEvent.KEYCODE_VOLUME_DOWN -> "down"
+        else -> null
+      }
+      if (direction != null) {
+        if (event.action == KeyEvent.ACTION_DOWN) onVolume(direction)
+        return true
+      }
+    }
+    return delegate.dispatchKeyEvent(event)
   }
 }

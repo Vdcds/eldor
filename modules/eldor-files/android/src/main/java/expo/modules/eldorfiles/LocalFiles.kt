@@ -29,6 +29,37 @@ class LocalFiles(private val context: Context) {
     atomicWrite(state, JSONObject(json).toString())
   }
 
+  fun writeLibraryBackup(libraryUri: String, json: String) {
+    require(json.length < 8_000_000) { "Library backup is too large." }
+    val normalized = JSONObject(json).toString()
+    val library = DocumentFile.fromTreeUri(context, Uri.parse(libraryUri))
+      ?: error("Cannot open Eldor Library.")
+    require(library.isDirectory && library.canWrite()) {
+      "Eldor needs write permission for Eldor Library."
+    }
+    val target = library.findFile(BACKUP_FILENAME)?.takeIf { it.isFile }
+      ?: library.createFile("application/json", BACKUP_FILENAME)
+      ?: error("Could not create the Eldor state backup file.")
+    val stream = runCatching {
+      context.contentResolver.openOutputStream(target.uri, "wt")
+    }.getOrNull() ?: context.contentResolver.openOutputStream(target.uri, "w")
+    requireNotNull(stream) { "Could not write the Eldor state backup." }
+    stream.use { output ->
+      output.write(normalized.toByteArray(Charsets.UTF_8))
+      output.flush()
+    }
+  }
+
+  fun readLibraryBackup(libraryUri: String): String? {
+    val library = DocumentFile.fromTreeUri(context, Uri.parse(libraryUri)) ?: return null
+    if (!library.isDirectory || !library.canRead()) return null
+    val target = library.findFile(BACKUP_FILENAME)?.takeIf { it.isFile } ?: return null
+    if (target.length() > 8_000_000) return null
+    return context.contentResolver.openInputStream(target.uri)?.use { input ->
+      JSONObject(input.bufferedReader(Charsets.UTF_8).readText()).toString()
+    }
+  }
+
   private fun directory(id: String): File {
     require(id.matches(Regex("[a-f0-9]{64}"))) { "Invalid book identifier." }
     return File(books, id)
@@ -433,6 +464,7 @@ class LocalFiles(private val context: Context) {
   private fun xmlEscape(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
   private companion object {
+    const val BACKUP_FILENAME = "eldor-state.json"
     val audioExtensions = setOf("mp3", "m4a", "m4b", "aac", "ogg", "opus", "wav", "flac")
     val supportedExtensions = setOf("cbz", "cbr", "zip", "pdf", "epub", "txt", "md", "jpg", "jpeg", "png", "webp") + audioExtensions
   }

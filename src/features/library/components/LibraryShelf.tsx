@@ -116,7 +116,7 @@ export function LibraryShelf({
               </View>
             )}
           </View>
-        ) : null
+        ) : undefined
       }
       ListEmptyComponent={
         items.length === 0 && !search ? (

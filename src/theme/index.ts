@@ -1,5 +1,9 @@
 export { color, palette } from './colors';
-export { darkReaderTheme } from './darkReaderTheme';
+export {
+  darkReaderTheme,
+  readerSurfaceTheme,
+  type ReaderSurfaceTokens,
+} from './darkReaderTheme';
 export { layout } from './layout';
 export { motion } from './motion';
 export { radii } from './radii';

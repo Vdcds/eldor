@@ -6,7 +6,6 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
-  type ViewToken,
 } from 'react-native';
 import { Image } from 'expo-image';
 import type { ReaderAdapter } from '@/reader/adapters/localDocument';
@@ -92,12 +91,21 @@ export function ContinuousPages({
   onPage: (index: number) => void;
   onTap: () => void;
 }) {
+  const { width } = useWindowDimensions();
+  const listRef = useRef<FlatList<number>>(null);
   const onPageRef = useRef(onPage);
   useEffect(() => {
     onPageRef.current = onPage;
   }, [onPage]);
+  const estimatedHeight = Math.max(1, Math.round(width * 1.45));
+  const pages = Array.from({ length: count }, (_, i) => i);
+  const initialIndex = Math.max(0, Math.min(Math.max(0, count - 1), start));
   const visible = useCallback(
-    ({ viewableItems }: { viewableItems: ViewToken<number>[] }) => {
+    ({
+      viewableItems,
+    }: {
+      viewableItems: { item: number; isViewable: boolean }[];
+    }) => {
       const first = viewableItems.find((item) => item.isViewable);
       if (first) onPageRef.current(first.item);
     },
@@ -105,14 +113,27 @@ export function ContinuousPages({
   );
   return (
     <FlatList
-      data={Array.from({ length: count - start }, (_, i) => start + i)}
+      ref={listRef}
+      data={pages}
       keyExtractor={(index) => String(index)}
+      initialScrollIndex={initialIndex > 0 ? initialIndex : undefined}
+      getItemLayout={(_, index) => ({
+        length: estimatedHeight,
+        offset: estimatedHeight * index,
+        index,
+      })}
+      onScrollToIndexFailed={({ index }) => {
+        listRef.current?.scrollToOffset({
+          offset: estimatedHeight * index,
+          animated: false,
+        });
+      }}
       renderItem={({ item }) => (
         <Page index={item} adapter={adapter} onTap={onTap} />
       )}
-      initialNumToRender={2}
+      initialNumToRender={3}
       maxToRenderPerBatch={2}
-      windowSize={3}
+      windowSize={5}
       onViewableItemsChanged={visible}
       viewabilityConfig={viewability}
       contentContainerStyle={styles.content}
