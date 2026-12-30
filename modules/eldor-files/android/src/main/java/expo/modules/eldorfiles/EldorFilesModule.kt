@@ -33,6 +33,7 @@ class EldorFilesModule : Module() {
   private val importLock = Mutex()
   private var folderPromise: Promise? = null
   private var allFilesPromise: Promise? = null
+  private var notificationsPromise: Promise? = null
   private var pendingOpenFile: JSONObject? = null
   private var lastIntentKey: String? = null
   private var wrappedWindow: Window? = null
@@ -157,6 +158,7 @@ class EldorFilesModule : Module() {
 
     OnCreate {
       handleIncomingIntent(appContext.currentActivity?.intent, emitEvent = false)
+      appContext.reactContext?.let { UpdateNotifier.schedulePeriodicCheck(it) }
     }
 
     OnActivityEntersForeground {
@@ -165,6 +167,44 @@ class EldorFilesModule : Module() {
         allFilesPromise = null
         pending.resolve(checkAllFilesAccess())
       }
+      notificationsPromise?.let { pending ->
+        notificationsPromise = null
+        val ctx = appContext.reactContext
+        pending.resolve(ctx != null && UpdateNotifier.hasNotificationPermission(ctx))
+      }
+    }
+
+    Function("hasNotificationPermission") {
+      val ctx = appContext.reactContext ?: return@Function false
+      UpdateNotifier.hasNotificationPermission(ctx)
+    }
+
+    AsyncFunction("requestNotificationPermission") { promise: Promise ->
+      val ctx = appContext.reactContext
+      if (ctx == null) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
+      if (UpdateNotifier.hasNotificationPermission(ctx)) {
+        promise.resolve(true)
+        return@AsyncFunction
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        notificationsPromise?.resolve(false)
+        notificationsPromise = promise
+        ActivityCompat.requestPermissions(
+          appContext.throwingActivity,
+          arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+          7197,
+        )
+      } else {
+        promise.resolve(UpdateNotifier.hasNotificationPermission(ctx))
+      }
+    }
+
+    Function("notifyUpdateAvailable") { version: String, downloadUrl: String, releaseUrl: String ->
+      val ctx = appContext.reactContext ?: return@Function false
+      UpdateNotifier.postUpdateNotification(ctx, version, downloadUrl, releaseUrl)
     }
 
     OnNewIntent { intent ->

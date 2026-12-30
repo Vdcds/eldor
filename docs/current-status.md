@@ -106,3 +106,11 @@ APK SHA-256: `f5e4369ecac755485b24343b513195f0ce64938b3b38e08fd896bb5e4569a960`.
 - Verification: `pnpm typecheck`, `pnpm lint` (0 warnings), `pnpm lint:design`, 20/20 TypeScript tests, native `:eldor-files:testDebugUnitTest` (including `.cb7`/`.cbt` signature & lazy ZIP regressions), 29-route static web export, Expo Doctor (20/20), and `apksigner` v2 verification all passed.
 
 APK SHA-256: `ad74cf05f948cc312e35c8ae0b3655e31b472c74d18c69598408bbe89e13753e`. File size: 137,585,063 bytes (131 MB).
+
+## Automatic Update Notifications pass (0.7.0)
+
+- **Native Android update notifications + background WorkManager check:** Added `POST_NOTIFICATIONS` in `plugins/withEldorAndroid.js`, `androidx.work:work-runtime-ktx:2.10.0`, and `UpdateNotifier.kt` (`UpdateCheckWorker` scheduled every 12 hours when connected to a network, deduplicated per version via `SharedPreferences`). Tapping the notification opens the direct APK download URL.
+- **Foreground GitHub Releases checker & UI:** Added `src/services/updateVersion.ts`, `src/services/appUpdates.ts`, dismissible `UpdateBanner` on `HomeScreen`, startup check + one-time notification permission prompt in `app/_layout.tsx`, and an **App updates** check + notification toggle on `ProfileScreen`.
+- Verification: `pnpm typecheck`, `pnpm lint` (0 warnings), `pnpm lint:design`, 21/21 TypeScript tests, native `:eldor-files:testDebugUnitTest` (including `UpdateNotifierTest`), 29-route static web export, Expo Doctor (20/20), and `apksigner` v2 verification all passed.
+
+APK SHA-256: `bb7666216bb609d0280eb1c29d7aec52a3502229ebcb6fd7a707d6978a4d42a4`. File size: 137,682,102 bytes (131 MB).

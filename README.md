@@ -5,10 +5,11 @@
 Eldor is a local-first reading app for comics, manga, books, PDFs, EPUBs, CBZ/CBR archives, documents, and audiobooks — built with Expo / React Native in an Omarchy-inspired dark charcoal aesthetic, with zero accounts and zero cloud uploads.
 
 - **Website:** [eldor-web-nine.vercel.app](https://eldor-web-nine.vercel.app) ([source](https://github.com/Vdcds/eldor-web))
-- **Android APK:** [Latest Release (`v0.6.0`)](https://github.com/Vdcds/eldor/releases/latest)
+- **Android APK:** [Latest Release (`v0.7.0`)](https://github.com/Vdcds/eldor/releases/latest)
 
-## Highlights (`0.6.0`)
+## Highlights (`0.7.0`)
 
+- **Automatic update notifications:** Checks GitHub Releases quietly in the background (12-hour Android WorkManager check + on-open check) and sends a native Android notification + calm in-app Home banner whenever a newer Eldor APK drops — zero push servers, zero accounts, one tap to download. Includes a manual **App updates** check in Profile.
 - **1-tap full-phone scan & zero-duplicate indexing:** Grant Android "All files access" once and scan your entire phone in seconds — automatically finding scattered comics, manga, EPUBs, PDFs, and audiobooks across `Download/`, `Telegram/`, `WhatsApp Documents/`, `Documents/`, and `Books/` while skipping system/media clutter. ZIP/CBZ comics, PDFs, and audiobooks are indexed **in place** with zero duplicated storage and on-demand page loading.
 - **"Open with Eldor" everywhere:** Tap any PDF, EPUB, CBZ, CBR, CB7, CBT, RAR, 7Z, text, or audiobook file in Files, Chrome Downloads, Telegram, or WhatsApp and choose **Open with Eldor** (or **Share → Eldor**) to jump straight into the reader.
 - **Expanded archive support:** Full support for **CBZ, CBR, CB7, CBT, RAR, 7Z, image ZIPs, comic folders, PDF, EPUB, TXT, MD, images, and audiobooks** (`MP3`, `M4A`, `M4B`, `AAC`, `OGG`, `OPUS`, `WAV`, `FLAC`). Original files are never modified.

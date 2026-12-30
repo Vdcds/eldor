@@ -25,6 +25,11 @@ import {
   nextAudioSpeed,
 } from '../src/features/audio/utils/audioFormatting';
 import { readerSurfaceTheme } from '../src/theme/darkReaderTheme';
+import {
+  compareVersions,
+  extractReleaseSummary,
+  isUpdateNewer,
+} from '../src/services/updateVersion';
 import { demoItems } from '../src/fixtures/demoLibrary';
 
 test('focus places an interior detail at viewport center and clamps page edges', () => {
@@ -206,4 +211,20 @@ test('audiobook time formatting, speed cycling, and sleep countdowns handle edge
   assert.equal(formatSleepCountdown('off', 0), 'Off');
   assert.equal(formatSleepCountdown('end', 0), 'End of track');
   assert.equal(formatSleepCountdown('minutes', 892), '14:52');
+});
+test('app update semver comparison and release summary extraction work cleanly', () => {
+  assert.equal(compareVersions('v0.7.0', '0.6.0'), 1);
+  assert.equal(compareVersions('0.10.0', '0.9.9'), 1);
+  assert.equal(compareVersions('v0.7.0', '0.7.0'), 0);
+  assert.equal(compareVersions('0.6.9', '0.7.0'), -1);
+  assert.equal(isUpdateNewer('v0.8.0', '0.7.0'), true);
+  assert.equal(isUpdateNewer('v0.7.0', '0.7.0'), false);
+  assert.equal(isUpdateNewer('', '0.7.0'), false);
+  const summary = extractReleaseSummary(
+    '# Release\n\n### What is new\n- **Update alerts:** Automatic notifications for new `APK` releases.\n- **File:** `eldor.apk`',
+  );
+  assert.equal(
+    summary,
+    'Update alerts: Automatic notifications for new APK releases.',
+  );
 });

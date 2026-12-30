@@ -66,6 +66,7 @@ function withEldorAndroid(config) {
     const manifest = mod.modResults.manifest;
 
     ensurePermission(manifest, 'android.permission.MANAGE_EXTERNAL_STORAGE');
+    ensurePermission(manifest, 'android.permission.POST_NOTIFICATIONS');
     ensurePermission(manifest, 'android.permission.READ_EXTERNAL_STORAGE', {
       'android:maxSdkVersion': '32',
     });

@@ -7,6 +7,7 @@ import { BrandMark } from '@/components/brand/BrandMark';
 import { SectionHeading } from '@/components/content/SectionHeading';
 import { BookCard } from '@/components/content/BookCard';
 import { BookRow } from '@/components/content/BookRow';
+import { UpdateBanner } from '@/components/content/UpdateBanner';
 import { useLibrary } from '@/services/localLibrary';
 import {
   audiobookItems,
@@ -40,6 +41,7 @@ export function HomeScreen() {
             Books, comics, and a little room to disappear.
           </AppText>
         </View>
+        <UpdateBanner />
         {current ? (
           <View style={styles.section}>
             <SectionHeading title="Continue reading" />

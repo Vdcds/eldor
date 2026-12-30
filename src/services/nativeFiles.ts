@@ -23,6 +23,13 @@ type Events = {
 declare class FilesModule extends NativeModule<Events> {
   hasAllFilesAccess(): boolean;
   requestAllFilesAccess(): Promise<boolean>;
+  hasNotificationPermission(): boolean;
+  requestNotificationPermission(): Promise<boolean>;
+  notifyUpdateAvailable(
+    version: string,
+    downloadUrl: string,
+    releaseUrl: string,
+  ): boolean;
   scanDeviceStorage(): Promise<string>;
   consumePendingOpenFile(): Promise<string | null>;
   readState(): Promise<string>;

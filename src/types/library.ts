@@ -65,6 +65,9 @@ export type LocalState = {
   version: 1;
   onboarded: boolean;
   libraryFolderUri?: string;
+  dismissedUpdateVersion?: string;
+  notifiedUpdateVersion?: string;
+  askedNotifications?: boolean;
   preferences: Preferences;
   progress: Record<string, Progress>;
   audioPositions?: Record<string, number>;

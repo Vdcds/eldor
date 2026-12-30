@@ -18,6 +18,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { AudioPlaybackProvider } from '@/features/audio/context/AudioPlaybackProvider';
 import { IncomingFileBridge } from '@/features/imports/components/IncomingFileBridge';
+import {
+  checkForAppUpdate,
+  maybeRequestUpdateNotificationsOnce,
+} from '@/services/appUpdates';
 import { initializeLibrary } from '@/services/localLibrary';
 import { color, space } from '@/theme';
 
@@ -38,7 +42,10 @@ export default function RootLayout() {
   const [fontTimeout, setFontTimeout] = useState(false);
 
   useEffect(() => {
-    void initializeLibrary();
+    void initializeLibrary().then(async () => {
+      await maybeRequestUpdateNotificationsOnce();
+      void checkForAppUpdate({ notify: true });
+    });
     void setReaderOrientation(false).catch(() => {});
     const timer = setTimeout(() => setFontTimeout(true), 4000);
     return () => clearTimeout(timer);
