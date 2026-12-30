@@ -129,3 +129,11 @@ APK SHA-256: `4de58eaff2832d369f86e98bc152f96b713a8ce7d5ddd0f60e377aa3d0450bb5`.
 - Verified clean install and cold start of `releases/eldor-0.7.2.apk` on Pixel 9 Android 15 AVD with zero fatal or JS errors.
 
 APK SHA-256: `4878ed52649897af1b400d0d9e9e5d2af4536ea53e909ac114e45e5acf750b14`. File size: 37,068,353 bytes (35 MB).
+
+## Official RARLAB UnRAR 7.3.3 native engine (0.7.3)
+
+- Added official RARLAB UnRAR 7.3.3 C++ sources (`modules/eldor-files/android/src/main/cpp/unrar/`) compiled via Android NDK 27 + CMake 3.22.1 into `libeldor_unrar.so` (411 KB stripped `arm64-v8a`, 16 KB page-aligned) with JNI bridge `eldor_unrar.cpp` + `UnrarNative.kt` and R8 keep rules in `consumer-rules.pro`.
+- Fixes `libarchive`'s *"Failed to decode the distance slot"* failure on modern WinRAR 7 / RAR5 large-dictionary and solid `.cbr` comic archives (allowing up to 1 GB RAR5 dictionaries via `UCM_LARGEDICT`, streaming output through `UCM_PROCESSDATA` directly into canonical `safeFile`-validated targets, normalizing Windows `\` entry separators, and using UTF-8 conversion on Android).
+- Verification: `pnpm typecheck`, `pnpm lint` (0 warnings), `pnpm lint:design`, 21/21 TypeScript tests, `:eldor-files:testDebugUnitTest`, 29-route static web export, Expo Doctor (20/20), AND end-to-end Pixel 9 Android 15 AVD verification (cold boot + opening a genuine RAR 7.30 solid RAR5 `.cbr` via `ACTION_VIEW`, confirming `libeldor_unrar.so` loaded cleanly and rendered `Page 1 of 3` with parsed `ComicInfo.xml` metadata).
+
+APK SHA-256: `5a8f5cabd34b2692f56e51525935b8bf47c7163b0862e636f866725de078fe10`. File size: 37,270,902 bytes (36 MB).

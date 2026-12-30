@@ -41,6 +41,7 @@ yarn-error.*
 /android
 modules/*/android/build/
 modules/*/android/.gradle/
+modules/*/android/.cxx/
 
 # Local build tools, signing credentials and test outputs
 .local-build/

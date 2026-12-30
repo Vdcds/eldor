@@ -80,4 +80,21 @@ class ArchiveExtractorTest {
       assertTrue(ArchiveExtractor.isSupportedArchiveSignature(tar))
     } finally { root.deleteRecursively() }
   }
+
+  @Test fun detectsRar4Rar5AndNormalizesWindowsPaths() {
+    val root = Files.createTempDirectory("eldor-test").toFile()
+    try {
+      val rar4 = File(root, "comic-v4.cbr").apply {
+        writeBytes(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00))
+      }
+      val rar5 = File(root, "comic-v5.cbr").apply {
+        writeBytes(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00))
+      }
+      assertTrue(ArchiveExtractor.isRarArchive(rar4))
+      assertTrue(ArchiveExtractor.isRarArchive(rar5))
+      assertTrue(ArchiveExtractor.isSupportedArchiveSignature(rar5))
+      assertEquals("Volume 01/001.jpg", ArchiveExtractor.normalizeEntryName("Volume 01\\001.jpg"))
+      assertEquals("001.jpg", ArchiveExtractor.normalizeEntryName("./001.jpg"))
+    } finally { root.deleteRecursively() }
+  }
 }

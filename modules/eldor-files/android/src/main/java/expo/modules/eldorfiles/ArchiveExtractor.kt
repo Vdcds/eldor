@@ -17,6 +17,12 @@ object ArchiveExtractor {
   private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "avif")
   fun isImage(name: String) = name.substringAfterLast('.', "").lowercase() in imageExtensions
 
+  fun normalizeEntryName(raw: String): String {
+    var normalized = raw.replace('\\', '/')
+    while (normalized.startsWith("./")) normalized = normalized.removePrefix("./")
+    return normalized
+  }
+
   fun safeFile(root: File, name: String): File {
     require(!name.startsWith('/') && !name.contains('\\') && !name.contains('\u0000')) { "Unsafe archive path" }
     val result = File(root, name).canonicalFile
@@ -45,6 +51,14 @@ object ArchiveExtractor {
     if (!source.isFile || source.length() < 4) return false
     val header = source.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
     return header[0] == 0x50.toByte() && header[1] == 0x4b.toByte()
+  }
+
+  fun isRarArchive(source: File): Boolean {
+    if (!source.isFile || source.length() < 7) return false
+    val header = source.inputStream().use { input -> ByteArray(7).also { input.read(it) } }
+    return header[0] == 0x52.toByte() && header[1] == 0x61.toByte() &&
+      header[2] == 0x72.toByte() && header[3] == 0x21.toByte() &&
+      header[4] == 0x1a.toByte() && header[5] == 0x07.toByte()
   }
 
   fun isSupportedArchiveSignature(source: File): Boolean {
@@ -143,6 +157,25 @@ object ArchiveExtractor {
     if (isZipArchive(source)) {
       return extractZip(source, destination, epub, progress)
     }
+    if (isRarArchive(source) && UnrarNative.isAvailable) {
+      return try {
+        UnrarNative.extract(source, destination, epub, progress)
+      } catch (error: IllegalStateException) {
+        // Propagate cancellations directly without wrapping as an archive error.
+        throw error
+      } catch (error: Exception) {
+        val message = error.message ?: "unreadable RAR archive"
+        if (message.contains("Not enough free space", ignoreCase = true) ||
+            message.contains("Password-protected", ignoreCase = true) ||
+            message.contains("split multi-part", ignoreCase = true)) {
+          throw IllegalArgumentException(message, error)
+        }
+        throw IllegalArgumentException(
+          "This RAR archive could not be unpacked ($message). It may be damaged, encrypted, or part of a split archive. Extract it with an archive app and choose Import comic folder.",
+          error,
+        )
+      }
+    }
     require(isSupportedArchiveSignature(source)) {
       "This file is not a supported ZIP, RAR, 7-Zip, or TAR comic archive. If it is already extracted, choose Import comic folder."
     }
@@ -159,9 +192,10 @@ object ArchiveExtractor {
         val entry = Archive.readNextHeader(archive)
         if (entry == 0L) break
         require(++entries <= 20000) { "This archive contains too many entries (limit 20,000)." }
-        val name = ArchiveEntry.pathnameUtf8(entry)
+        val rawName = ArchiveEntry.pathnameUtf8(entry)
           ?: ArchiveEntry.pathname(entry)?.let { String(it, Charsets.UTF_8) }
           ?: error("Archive entry has no path.")
+        val name = normalizeEntryName(rawName)
         val target = safeFile(destination, name)
         // Only regular files: no links, devices, or executable content extraction for comics.
         if (ArchiveEntry.filetype(entry) != 32768 || name.startsWith("__MACOSX/") ||
