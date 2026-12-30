@@ -2,7 +2,7 @@
   "expo": {
     "name": "Eldor",
     "slug": "eldor",
-    "version": "0.7.1",
+    "version": "0.7.2",
     "orientation": "default",
     "scheme": "eldor",
     "userInterfaceStyle": "dark",
@@ -13,7 +13,7 @@
     "android": {
       "predictiveBackGestureEnabled": false,
       "package": "app.eldor.reader",
-      "versionCode": 8,
+      "versionCode": 9,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/runtime/eldor-splash-mark.png",

@@ -122,3 +122,10 @@ APK SHA-256: `bb7666216bb609d0280eb1c29d7aec52a3502229ebcb6fd7a707d6978a4d42a4`.
 - Verified clean uninstall → fresh install → cold start of `releases/eldor-0.7.1.apk` on Pixel 9 Android 15 AVD (1.3s cold boot, live notification permission dialog, zero `AndroidRuntime` or `ReactNativeJS` errors).
 
 APK SHA-256: `4de58eaff2832d369f86e98bc152f96b713a8ce7d5ddd0f60e377aa3d0450bb5`. File size: 137,597,695 bytes (131 MB).
+
+## Slim arm64-v8a APK optimization (0.7.2)
+
+- Configured `plugins/withEldorAndroid.js` (`withGradleProperties`) to ship a lean `arm64-v8a` phone APK, enable compressed native libraries (`expo.useLegacyPackaging=true`), and exclude unused `org/bouncycastle/pqc/**` PDFBox tables — cutting the release APK from 131 MB to 35 MB (3.7× smaller).
+- Verified clean install and cold start of `releases/eldor-0.7.2.apk` on Pixel 9 Android 15 AVD with zero fatal or JS errors.
+
+APK SHA-256: `4878ed52649897af1b400d0d9e9e5d2af4536ea53e909ac114e45e5acf750b14`. File size: 37,068,353 bytes (35 MB).

@@ -1,4 +1,7 @@
-const { withAndroidManifest } = require('expo/config-plugins');
+const {
+  withAndroidManifest,
+  withGradleProperties,
+} = require('expo/config-plugins');
 
 const SUPPORTED_VIEW_MIMES = [
   'application/pdf',
@@ -61,7 +64,34 @@ function ensurePermission(manifest, name, extra = {}) {
   }
 }
 
+function setGradleProperty(props, key, value) {
+  const existing = props.find(
+    (item) => item.type === 'property' && item.key === key,
+  );
+  if (existing) {
+    existing.value = value;
+  } else {
+    props.push({ type: 'property', key, value });
+  }
+}
+
+function withEldorGradleOptimizations(config) {
+  return withGradleProperties(config, (mod) => {
+    // Ship a lean arm64-v8a phone APK (cuts ~74 MB of emulator/32-bit ABIs),
+    // compress native .so libs, and drop unused PDFBox post-quantum tables.
+    setGradleProperty(mod.modResults, 'reactNativeArchitectures', 'arm64-v8a');
+    setGradleProperty(mod.modResults, 'expo.useLegacyPackaging', 'true');
+    setGradleProperty(
+      mod.modResults,
+      'android.packagingOptions.excludes',
+      'org/bouncycastle/pqc/**',
+    );
+    return mod;
+  });
+}
+
 function withEldorAndroid(config) {
+  config = withEldorGradleOptimizations(config);
   return withAndroidManifest(config, (mod) => {
     const manifest = mod.modResults.manifest;
 
