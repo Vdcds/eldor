@@ -114,3 +114,11 @@ APK SHA-256: `ad74cf05f948cc312e35c8ae0b3655e31b472c74d18c69598408bbe89e13753e`.
 - Verification: `pnpm typecheck`, `pnpm lint` (0 warnings), `pnpm lint:design`, 21/21 TypeScript tests, native `:eldor-files:testDebugUnitTest` (including `UpdateNotifierTest`), 29-route static web export, Expo Doctor (20/20), and `apksigner` v2 verification all passed.
 
 APK SHA-256: `bb7666216bb609d0280eb1c29d7aec52a3502229ebcb6fd7a707d6978a4d42a4`. File size: 137,682,102 bytes (131 MB).
+
+## Startup crash hotfix (0.7.1)
+
+- Reproduced `v0.7.0` startup crash on Pixel 9 Android 15 AVD: R8 stripped Room's `WorkDatabase_Impl.<init>()` inside `androidx.work:work-runtime-ktx` during `InitializationProvider.onCreate()`.
+- Removed `WorkManager` / Room and replaced the 12-hour background update check with Android's native `JobScheduler` (`UpdateCheckJobService` in `modules/eldor-files/android/src/main/AndroidManifest.xml` + `UpdateNotifier.kt`, preserved in `consumer-rules.pro`).
+- Verified clean uninstall → fresh install → cold start of `releases/eldor-0.7.1.apk` on Pixel 9 Android 15 AVD (1.3s cold boot, live notification permission dialog, zero `AndroidRuntime` or `ReactNativeJS` errors).
+
+APK SHA-256: `4de58eaff2832d369f86e98bc152f96b713a8ce7d5ddd0f60e377aa3d0450bb5`. File size: 137,597,695 bytes (131 MB).

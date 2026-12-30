@@ -4,6 +4,11 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,24 +17,17 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.Worker
-import androidx.work.WorkerParameters
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 object UpdateNotifier {
   private const val CHANNEL_ID = "eldor_updates"
   private const val PREFS_NAME = "eldor_updates_prefs"
   private const val KEY_LAST_NOTIFIED = "last_notified_version"
-  private const val WORK_NAME = "eldor_periodic_update_check"
+  private const val JOB_ID = 7199
   private const val NOTIFICATION_ID = 7198
+  private const val CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
   const val RELEASES_API = "https://api.github.com/repos/Vdcds/eldor/releases/latest"
 
   fun parseVersion(raw: String): List<Int> {
@@ -65,17 +63,19 @@ object UpdateNotifier {
 
   fun schedulePeriodicCheck(context: Context) {
     runCatching {
-      val constraints = Constraints.Builder()
-        .setRequiredNetworkType(NetworkType.CONNECTED)
+      val appContext = context.applicationContext
+      val scheduler = appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+        ?: return
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && scheduler.getPendingJob(JOB_ID) != null) {
+        return
+      }
+      val component = ComponentName(appContext, UpdateCheckJobService::class.java)
+      val info = JobInfo.Builder(JOB_ID, component)
+        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+        .setPeriodic(CHECK_INTERVAL_MS)
+        .setPersisted(false)
         .build()
-      val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(12, TimeUnit.HOURS)
-        .setConstraints(constraints)
-        .build()
-      WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
-        WORK_NAME,
-        ExistingPeriodicWorkPolicy.KEEP,
-        request,
-      )
+      scheduler.schedule(info)
     }
   }
 
@@ -138,40 +138,31 @@ object UpdateNotifier {
       .getString(KEY_LAST_NOTIFIED, "")
       .orEmpty()
   }
-}
 
-class UpdateCheckWorker(
-  appContext: Context,
-  params: WorkerParameters,
-) : Worker(appContext, params) {
-  override fun doWork(): Result {
-    if (!UpdateNotifier.hasNotificationPermission(applicationContext)) {
-      return Result.success()
-    }
-    return runCatching {
-      val currentVersion = applicationContext.packageManager
-        .getPackageInfo(applicationContext.packageName, 0)
+  fun checkInBackground(context: Context) {
+    val appContext = context.applicationContext
+    if (!hasNotificationPermission(appContext)) return
+    runCatching {
+      val currentVersion = appContext.packageManager
+        .getPackageInfo(appContext.packageName, 0)
         .versionName
         .orEmpty()
-      if (currentVersion.isBlank()) return Result.success()
+      if (currentVersion.isBlank()) return
 
-      val connection = (URL(UpdateNotifier.RELEASES_API).openConnection() as HttpURLConnection).apply {
+      val connection = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000
         readTimeout = 10_000
         setRequestProperty("Accept", "application/vnd.github+json")
         setRequestProperty("User-Agent", "Eldor/$currentVersion")
       }
-      if (connection.responseCode !in 200..299) return Result.success()
+      if (connection.responseCode !in 200..299) return
       val body = connection.inputStream.bufferedReader().use { it.readText() }
       val json = JSONObject(body)
       val tag = json.optString("tag_name")
       val cleanLatest = tag.trim().removePrefix("v").removePrefix("V")
-      if (!UpdateNotifier.isNewerVersion(cleanLatest, currentVersion)) {
-        return Result.success()
-      }
-      if (UpdateNotifier.lastNotifiedVersion(applicationContext) == cleanLatest) {
-        return Result.success()
-      }
+      if (!isNewerVersion(cleanLatest, currentVersion)) return
+      if (lastNotifiedVersion(appContext) == cleanLatest) return
+
       var apkUrl = ""
       val assets = json.optJSONArray("assets")
       if (assets != null) {
@@ -184,8 +175,32 @@ class UpdateCheckWorker(
         }
       }
       val releaseUrl = json.optString("html_url")
-      UpdateNotifier.postUpdateNotification(applicationContext, cleanLatest, apkUrl, releaseUrl)
-      Result.success()
-    }.getOrElse { Result.success() }
+      postUpdateNotification(appContext, cleanLatest, apkUrl, releaseUrl)
+    }
+  }
+}
+
+class UpdateCheckJobService : JobService() {
+  @Volatile private var worker: Thread? = null
+
+  override fun onStartJob(params: JobParameters?): Boolean {
+    worker = Thread {
+      try {
+        UpdateNotifier.checkInBackground(applicationContext)
+      } finally {
+        jobFinished(params, false)
+      }
+    }.apply {
+      name = "eldor-update-check"
+      isDaemon = true
+      start()
+    }
+    return true
+  }
+
+  override fun onStopJob(params: JobParameters?): Boolean {
+    worker?.interrupt()
+    worker = null
+    return false
   }
 }
