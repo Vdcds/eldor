@@ -97,3 +97,12 @@ APK SHA-256: `2ca593c06d7ff47c515d7b2ceeff14ea13ed5813b60c3eb554ec30f4b34bf8bd`.
 - Published GitHub Release `v0.5.0` on `Vdcds/eldor` and launched the live marketing site at `https://eldor-web-nine.vercel.app` (`Vdcds/eldor-web`).
 
 APK SHA-256: `f5e4369ecac755485b24343b513195f0ce64938b3b38e08fd896bb5e4569a960`. File size: 137,555,935 bytes (131 MB).
+
+## Zero-Friction Library pass (0.6.0)
+
+- **1-tap full-phone scan:** Added `MANAGE_EXTERNAL_STORAGE` (and `READ_EXTERNAL_STORAGE` maxSdkVersion 32 fallback) via `plugins/withEldorAndroid.js`, native `hasAllFilesAccess` / `requestAllFilesAccess` / `scanDeviceStorage` in `EldorFilesModule.kt` & `LocalFiles.kt`, and a categorized `DeviceScanResults` picker on `ImportIntroScreen`. Walks `/storage/emulated/0` while skipping system/media clutter (`Android/data`, `Android/obb`, `DCIM`, `Pictures`, `Movies`, WhatsApp media except `WhatsApp Documents`) and sorting newest downloads first.
+- **"Open with Eldor" everywhere:** Registered `ACTION_VIEW` (MIME + multi-dot `pathPattern`) and `ACTION_SEND` intent filters in `plugins/withEldorAndroid.js`, handled cold-start and warm-start intents in `EldorFilesModule.kt` with `OpenableColumns.DISPLAY_NAME` resolution, and mounted `IncomingFileBridge` in `app/_layout.tsx` to import and jump directly into the reader or audiobook player.
+- **Expanded comic archives & lazy in-place indexing:** Added `.cb7`, `.cbt`, `.rar`, and `.7z` support via `libarchive` (`readSupportFormatAll` + 7-Zip/TAR signature detection). Files imported from `file://` storage paths are indexed in place via `sourcePath` without duplicating originals; ZIP-based comic archives use `storageMode: "zip-lazy"` to extract only cover + `ComicInfo.xml` on import and individual pages on demand to cache.
+- Verification: `pnpm typecheck`, `pnpm lint` (0 warnings), `pnpm lint:design`, 20/20 TypeScript tests, native `:eldor-files:testDebugUnitTest` (including `.cb7`/`.cbt` signature & lazy ZIP regressions), 29-route static web export, Expo Doctor (20/20), and `apksigner` v2 verification all passed.
+
+APK SHA-256: `ad74cf05f948cc312e35c8ae0b3655e31b472c74d18c69598408bbe89e13753e`. File size: 137,585,063 bytes (131 MB).

@@ -1,18 +1,20 @@
 import { useEffect, useRef } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import {
-  FolderOpen,
   FilePlus2,
+  FolderOpen,
   LibraryBig,
+  Radar,
   RotateCcw,
 } from 'lucide-react-native';
-import { AppButton, AppText, Screen } from '@/components/primitives';
+import { AppButton, AppText, Screen, Surface } from '@/components/primitives';
 import { PageHeader } from '@/components/content/PageHeader';
 import { setOnboarded, useLibrary } from '@/services/localLibrary';
 import { useImportQueue } from '@/features/imports/hooks/useImportQueue';
 import { ImportQueue } from '@/features/imports/components/ImportQueue';
+import { DeviceScanResults } from '@/features/imports/components/DeviceScanResults';
 import { color, radii, space } from '@/theme';
 export function ImportIntroScreen() {
   const router = useRouter();
@@ -28,7 +30,7 @@ export function ImportIntroScreen() {
   useEffect(() => {
     if (scan === 'true' && queue.available && !startedScan.current) {
       startedScan.current = true;
-      queue.selectFolder();
+      queue.scanPhone();
     }
   }, [scan, queue]);
   async function finish() {
@@ -46,7 +48,7 @@ export function ImportIntroScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <PageHeader
           title="Bring in your stories"
-          description="Books, comics and audiobooks from your phone."
+          description="One tap to find every comic, manga, book, PDF, and audiobook on your phone."
           back
         />
         <Image
@@ -55,80 +57,109 @@ export function ImportIntroScreen() {
           style={styles.art}
         />
         <View style={styles.copy}>
-          <AppText variant="h3">Your files stay yours.</AppText>
+          <AppText variant="h3">Every story, in one place.</AppText>
           <AppText tone="secondary">
-            Eldor scans only the folder you choose and its subfolders. Your
-            originals stay untouched.
+            Scan your phone once to discover comics, books, and audiobooks
+            scattered across Downloads, Telegram, Documents, and folders —
+            indexed directly without duplicating files.
           </AppText>
           <AppText variant="bodySmall" tone="secondary">
-            Create Eldor Library once to keep a recoverable source folder for
-            your files and future downloads.
-          </AppText>
-          <AppText variant="bodySmall" tone="secondary">
-            CBZ · CBR · PDF · EPUB · Text · Images · Audio
+            CBZ · CBR · CB7 · CBT · RAR · 7Z · PDF · EPUB · Text · Audio
           </AppText>
         </View>
         {!queue.available && (
           <AppText tone="secondary">
-            Install the Eldor APK to allow folder access. Expo Go and the web
-            preview cannot include Eldor’s local file reader.
+            Install the Eldor APK to scan your phone and open local files. Expo
+            Go and the web preview cannot include Eldor’s native reader engine.
           </AppText>
         )}
         <AppButton
           label={
-            state.libraryFolderUri
-              ? 'Eldor Library connected'
-              : 'Create Eldor Library'
+            queue.scanningDevice
+              ? 'Scanning your phone…'
+              : queue.hasScannedDevice
+                ? 'Scan phone again'
+                : 'Scan my whole phone'
           }
-          disabled={
-            !queue.available || queue.busy || Boolean(state.libraryFolderUri)
-          }
-          leading={<LibraryBig size={20} color={color.text.onAccent} />}
-          onPress={queue.createLibrary}
+          disabled={!queue.available || queue.busy || queue.scanningDevice}
+          leading={<Radar size={20} color={color.text.onAccent} />}
+          onPress={queue.scanPhone}
         />
-        {state.libraryFolderUri && (
+        {queue.scanningDevice && (
+          <Surface variant="outlined" style={styles.scanningRow}>
+            <ActivityIndicator color={color.accent.primary} />
+            <AppText variant="bodySmall" tone="secondary">
+              Searching Downloads, Documents, Telegram, Books, and folders…
+            </AppText>
+          </Surface>
+        )}
+        <DeviceScanResults
+          files={queue.discovered}
+          busy={queue.busy}
+          onImport={queue.importDiscovered}
+        />
+        <ImportQueue />
+        <View style={styles.moreSection}>
+          <AppText variant="eyebrow" tone="brand">
+            More ways to add files
+          </AppText>
           <AppButton
-            label="Add a folder to Eldor Library"
+            label="Pick a specific folder"
             variant="secondary"
             disabled={!queue.available || queue.busy}
             leading={<FolderOpen size={20} color={color.accent.primary} />}
-            onPress={queue.addFolderToLibrary}
+            onPress={queue.selectFolder}
           />
-        )}
-        {!state.libraryFolderUri && (
           <AppButton
-            label="Restore Eldor Library"
+            label="Choose individual files"
             variant="secondary"
             disabled={!queue.available || queue.busy}
-            leading={<RotateCcw size={20} color={color.accent.primary} />}
-            onPress={queue.restoreLibrary}
+            leading={<FilePlus2 size={20} color={color.accent.primary} />}
+            onPress={queue.selectFiles}
           />
-        )}
-        <AppButton
-          label="Allow files"
-          disabled={!queue.available || queue.busy}
-          leading={<FolderOpen size={20} color={color.text.onAccent} />}
-          onPress={queue.selectFolder}
-        />
-        <AppButton
-          label="Choose individual files"
-          variant="secondary"
-          disabled={!queue.available || queue.busy}
-          leading={<FilePlus2 size={20} color={color.accent.primary} />}
-          onPress={queue.selectFiles}
-        />
-        <AppButton
-          label="Import comic folder"
-          variant="secondary"
-          disabled={!queue.available || queue.busy}
-          leading={<FolderOpen size={20} color={color.accent.primary} />}
-          onPress={queue.selectComicFolder}
-        />
-        <AppText variant="bodySmall" tone="secondary">
-          Choose an extracted comic’s folder to collect all its pages into one
-          book. ZIP-based CBR files can be picked directly.
-        </AppText>
-        <ImportQueue />
+          <AppButton
+            label="Import extracted comic folder"
+            variant="secondary"
+            disabled={!queue.available || queue.busy}
+            leading={<FolderOpen size={20} color={color.accent.primary} />}
+            onPress={queue.selectComicFolder}
+          />
+          <AppButton
+            label={
+              state.libraryFolderUri
+                ? 'Eldor Library backup connected'
+                : 'Create Eldor Library backup folder'
+            }
+            variant="secondary"
+            disabled={
+              !queue.available || queue.busy || Boolean(state.libraryFolderUri)
+            }
+            leading={<LibraryBig size={20} color={color.accent.primary} />}
+            onPress={queue.createLibrary}
+          />
+          {state.libraryFolderUri && (
+            <AppButton
+              label="Copy a folder into Eldor Library"
+              variant="secondary"
+              disabled={!queue.available || queue.busy}
+              leading={<FolderOpen size={20} color={color.accent.primary} />}
+              onPress={queue.addFolderToLibrary}
+            />
+          )}
+          {!state.libraryFolderUri && (
+            <AppButton
+              label="Restore Eldor Library backup"
+              variant="secondary"
+              disabled={!queue.available || queue.busy}
+              leading={<RotateCcw size={20} color={color.accent.primary} />}
+              onPress={queue.restoreLibrary}
+            />
+          )}
+          <AppText variant="bodySmall" tone="secondary">
+            Tip: You can also tap any PDF, EPUB, CBZ, CBR, or CB7 in Files,
+            Chrome, Telegram, or WhatsApp and choose “Open with Eldor”.
+          </AppText>
+        </View>
       </ScrollView>
       <View style={styles.footer}>
         {hasReadyAudio && (
@@ -155,5 +186,18 @@ const styles = StyleSheet.create({
   content: { paddingTop: space[4], paddingBottom: space[6], gap: space[4] },
   art: { width: '100%', height: 144, borderRadius: radii.lg },
   copy: { gap: space[2] },
+  scanningRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    padding: space[4],
+  },
+  moreSection: {
+    gap: space[3],
+    marginTop: space[4],
+    paddingTop: space[4],
+    borderTopWidth: 1,
+    borderTopColor: color.border.subtle,
+  },
   footer: { paddingVertical: space[3], gap: space[2] },
 });

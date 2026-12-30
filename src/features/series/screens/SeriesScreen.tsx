@@ -167,7 +167,7 @@ export function SeriesScreen() {
             />
           </>
         )}
-        {!preview && ['cbz', 'cbr', 'images'].includes(item.format) && (
+        {!preview && ['cbz', 'cbr', 'cb7', 'images'].includes(item.format) && (
           <View style={styles.readingType}>
             <AppText variant="label">Reading mode</AppText>
             <SegmentedControl

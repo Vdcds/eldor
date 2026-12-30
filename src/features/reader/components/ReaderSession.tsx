@@ -102,7 +102,7 @@ export function ReaderSession({
   );
   const vertical =
     direction === 'vertical' &&
-    ['cbz', 'cbr', 'pdf', 'images'].includes(item.format) &&
+    ['cbz', 'cbr', 'cb7', 'pdf', 'images'].includes(item.format) &&
     !book &&
     !artwork.active &&
     !detailMode;
@@ -425,7 +425,7 @@ export function ReaderSession({
                 </AppText>
               </>
             )}
-            {(['cbz', 'cbr', 'images'].includes(item.format) ||
+            {(['cbz', 'cbr', 'cb7', 'images'].includes(item.format) ||
               (item.format === 'pdf' &&
                 (originalPdf || reader.section?.kind === 'image'))) && (
               <>

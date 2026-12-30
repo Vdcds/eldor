@@ -2,7 +2,7 @@
   "expo": {
     "name": "Eldor",
     "slug": "eldor",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "orientation": "default",
     "scheme": "eldor",
     "userInterfaceStyle": "dark",
@@ -13,14 +13,13 @@
     "android": {
       "predictiveBackGestureEnabled": false,
       "package": "app.eldor.reader",
-      "versionCode": 5,
+      "versionCode": 6,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/runtime/eldor-splash-mark.png",
         "backgroundColor": "#1A1B26"
       },
       "blockedPermissions": [
-        "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.WRITE_SETTINGS"
@@ -31,6 +30,7 @@
       "output": "static"
     },
     "plugins": [
+      "./plugins/withEldorAndroid",
       "expo-router",
       [
         "expo-splash-screen",

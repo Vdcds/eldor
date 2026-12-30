@@ -24,6 +24,7 @@ const filters = [
   'All',
   'CBZ',
   'CBR',
+  'CB7',
   'PDF',
   'EPUB',
   'Images',

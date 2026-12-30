@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
-import { nativeFiles, requireFiles } from '@/services/nativeFiles';
+import {
+  nativeFiles,
+  requireFiles,
+  type DeviceScanFile,
+} from '@/services/nativeFiles';
 import {
   backupLibraryStateNow,
   getLibrary,
@@ -19,9 +23,19 @@ type Job = {
   status: 'queued' | 'reading' | 'ready' | 'duplicate' | 'error';
   detail: string;
 };
-let snapshot: { jobs: Job[]; busy: boolean; error: string | null } = {
+let snapshot: {
+  jobs: Job[];
+  busy: boolean;
+  scanningDevice: boolean;
+  discovered: DeviceScanFile[];
+  hasScannedDevice: boolean;
+  error: string | null;
+} = {
   jobs: [],
   busy: false,
+  scanningDevice: false,
+  discovered: [],
+  hasScannedDevice: false,
   error: null,
 };
 const listeners = new Set<() => void>();
@@ -46,13 +60,20 @@ async function processJobs() {
     (value) => value.status === 'queued',
   )) {
     if (cancelled) break;
-    patch(job.id, { status: 'reading', detail: 'Copying to your device…' });
+    patch(job.id, {
+      status: 'reading',
+      detail: job.uri.startsWith('file://')
+        ? 'Indexing in place…'
+        : 'Copying to your device…',
+    });
     const subscription = files.addListener('onImportProgress', (event) =>
       patch(job.id, {
         detail:
-          event.stage === 'extracting'
-            ? `Opening pages${event.pages ? ` · ${event.pages} found` : ''}…`
-            : 'Saving your book…',
+          event.stage === 'indexing'
+            ? 'Indexing in place…'
+            : event.stage === 'extracting'
+              ? `Opening pages${event.pages ? ` · ${event.pages} found` : ''}…`
+              : 'Saving your book…',
       }),
     );
     try {
@@ -68,6 +89,12 @@ async function processJobs() {
         status: result.duplicate ? 'duplicate' : 'ready',
         detail: result.duplicate ? 'Already in your library' : 'Ready to read',
       });
+      snapshot = {
+        ...snapshot,
+        discovered: snapshot.discovered.map((entry) =>
+          entry.uri === job.uri ? { ...entry, alreadyImported: true } : entry,
+        ),
+      };
       await refreshLibrary();
     } catch (error) {
       patch(job.id, { status: 'error', detail: messageOf(error) });
@@ -83,6 +110,7 @@ async function processJobs() {
 function enqueue(
   items: { uri: string; name: string; comicFolder?: boolean }[],
 ) {
+  if (items.length === 0) return;
   snapshot = {
     ...snapshot,
     jobs: [
@@ -97,6 +125,55 @@ function enqueue(
   };
   emit();
   void processJobs();
+}
+async function scanPhone() {
+  try {
+    const files = requireFiles();
+    snapshot = { ...snapshot, scanningDevice: true, error: null };
+    emit();
+    let granted = files.hasAllFilesAccess();
+    if (!granted) {
+      granted = await files.requestAllFilesAccess();
+    }
+    if (!granted) {
+      snapshot = {
+        ...snapshot,
+        scanningDevice: false,
+        error:
+          'Allow "All files access" in Android settings to scan your whole phone, or pick a specific folder below.',
+      };
+      emit();
+      return;
+    }
+    const found = JSON.parse(
+      await files.scanDeviceStorage(),
+    ) as DeviceScanFile[];
+    snapshot = {
+      ...snapshot,
+      scanningDevice: false,
+      hasScannedDevice: true,
+      discovered: found,
+      error: found.length
+        ? null
+        : 'No comics (CBZ/CBR/CB7/CBT/RAR/7Z), EPUBs, PDFs, or audiobooks were found in your phone storage.',
+    };
+    emit();
+    if (found.length > 0) successFeedback();
+  } catch (error) {
+    snapshot = {
+      ...snapshot,
+      scanningDevice: false,
+      error: messageOf(error),
+    };
+    emit();
+  }
+}
+function importDiscovered(uris: string[]) {
+  const selected = new Set(uris);
+  const items = snapshot.discovered
+    .filter((entry) => selected.has(entry.uri))
+    .map((entry) => ({ uri: entry.uri, name: entry.name }));
+  enqueue(items);
 }
 async function select(folder: boolean) {
   try {
@@ -115,7 +192,7 @@ async function select(folder: boolean) {
         busy: false,
         error: items.length
           ? null
-          : 'No CBZ, CBR, image ZIP, PDF, EPUB, text, or image files were found in that folder.',
+          : 'No CBZ, CBR, CB7, CBT, RAR, 7Z, image ZIP, PDF, EPUB, text, or image files were found in that folder.',
       };
       emit();
       enqueue(items);
@@ -217,6 +294,13 @@ export function useImportQueue() {
   return {
     ...state,
     available: Boolean(nativeFiles),
+    hasAllFilesAccess: Boolean(nativeFiles?.hasAllFilesAccess()),
+    scanPhone: () => void scanPhone(),
+    importDiscovered,
+    clearDiscovered: () => {
+      snapshot = { ...snapshot, discovered: [], hasScannedDevice: false };
+      emit();
+    },
     selectFiles: () => void select(false),
     selectComicFolder: () => {
       void (async () => {

@@ -17,6 +17,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { AudioPlaybackProvider } from '@/features/audio/context/AudioPlaybackProvider';
+import { IncomingFileBridge } from '@/features/imports/components/IncomingFileBridge';
 import { initializeLibrary } from '@/services/localLibrary';
 import { color, space } from '@/theme';
 
@@ -77,6 +78,7 @@ export default function RootLayout() {
             <Stack.Screen name="settings/reader" />
             <Stack.Screen name="settings/appearance" />
           </Stack>
+          <IncomingFileBridge />
         </AudioPlaybackProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

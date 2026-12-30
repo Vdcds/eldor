@@ -6,6 +6,11 @@ import java.util.zip.ZipFile
 import me.zhanghai.android.libarchive.Archive
 import me.zhanghai.android.libarchive.ArchiveEntry
 
+data class ZipInspection(
+  val images: List<String>,
+  val comicInfoEntry: String?,
+)
+
 object ArchiveExtractor {
   const val RESERVED_FREE_BYTES = 256L * 1024 * 1024
   const val MAX_ENTRY_BYTES = 128L * 1024 * 1024
@@ -36,25 +41,117 @@ object ArchiveExtractor {
     if (result != 0) result else left.size.compareTo(right.size).takeIf { it != 0 } ?: a.compareTo(b)
   }
 
+  fun isZipArchive(source: File): Boolean {
+    if (!source.isFile || source.length() < 4) return false
+    val header = source.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
+    return header[0] == 0x50.toByte() && header[1] == 0x4b.toByte()
+  }
+
+  fun isSupportedArchiveSignature(source: File): Boolean {
+    if (!source.isFile || source.length() < 6) return false
+    val header = ByteArray(265)
+    val read = source.inputStream().use { it.read(header) }
+    if (read < 6) return false
+    // ZIP (PK)
+    if (header[0] == 0x50.toByte() && header[1] == 0x4b.toByte()) return true
+    // RAR / RAR5 (Rar!)
+    if (header[0] == 0x52.toByte() && header[1] == 0x61.toByte() &&
+      header[2] == 0x72.toByte() && header[3] == 0x21.toByte()) return true
+    // 7-Zip (7z\xBC\xAF\x27\x1C)
+    if (header[0] == 0x37.toByte() && header[1] == 0x7a.toByte() &&
+      header[2] == 0xbc.toByte() && header[3] == 0xaf.toByte() &&
+      header[4] == 0x27.toByte() && header[5] == 0x1c.toByte()) return true
+    // GZIP / BZIP2 / XZ (compressed TAR/CBT)
+    if (header[0] == 0x1f.toByte() && header[1] == 0x8b.toByte()) return true
+    if (header[0] == 0x42.toByte() && header[1] == 0x5a.toByte() && header[2] == 0x68.toByte()) return true
+    if (header[0] == 0xfd.toByte() && header[1] == 0x37.toByte() &&
+      header[2] == 0x7a.toByte() && header[3] == 0x58.toByte() &&
+      header[4] == 0x5a.toByte() && header[5] == 0x00.toByte()) return true
+    // POSIX TAR ("ustar" at offset 257)
+    if (read >= 262 &&
+      header[257] == 'u'.code.toByte() && header[258] == 's'.code.toByte() &&
+      header[259] == 't'.code.toByte() && header[260] == 'a'.code.toByte() &&
+      header[261] == 'r'.code.toByte()) return true
+    return false
+  }
+
+  fun inspectZip(source: File): ZipInspection {
+    val images = mutableListOf<String>()
+    var comicInfo: String? = null
+    val scratchRoot = File(source.parentFile ?: File("."), "zip-check")
+    ZipFile(source).use { zip ->
+      val entries = zip.entries()
+      var visited = 0
+      while (entries.hasMoreElements()) {
+        val entry = entries.nextElement()
+        require(++visited <= 20000) { "This archive contains too many entries (limit 20,000)." }
+        if (entry.isDirectory || entry.name.startsWith("__MACOSX/")) continue
+        safeFile(scratchRoot, entry.name)
+        require(entry.size <= MAX_ENTRY_BYTES) { "An archive entry exceeds 128 MB." }
+        if (entry.name.endsWith("ComicInfo.xml", true)) {
+          if (comicInfo == null) comicInfo = entry.name
+        } else if (isImage(entry.name)) {
+          images.add(entry.name)
+        }
+      }
+    }
+    return ZipInspection(images.sortedWith(naturalOrder), comicInfo)
+  }
+
+  fun extractZipEntry(source: File, entryName: String, destinationRoot: File): File {
+    val target = safeFile(destinationRoot, entryName)
+    if (target.isFile && target.length() > 0) return target
+    ZipFile(source).use { zip ->
+      val entry = zip.getEntry(entryName) ?: error("This page is missing from the archive: $entryName")
+      require(!entry.isDirectory) { "Archive entry is not a file: $entryName" }
+      require(entry.size <= MAX_ENTRY_BYTES) { "An archive entry exceeds 128 MB." }
+      target.parentFile?.mkdirs()
+      val temp = File(target.parentFile, ".tmp-${System.nanoTime()}-${target.name}")
+      try {
+        zip.getInputStream(entry).use { input ->
+          temp.outputStream().use { output ->
+            val buffer = ByteArray(65536)
+            var total = 0L
+            while (true) {
+              val count = input.read(buffer)
+              if (count < 0) break
+              total += count
+              require(total <= MAX_ENTRY_BYTES) { "An archive entry exceeds 128 MB." }
+              require(destinationRoot.usableSpace >= count + RESERVED_FREE_BYTES) {
+                "Not enough free space to open this page. Eldor keeps 256 MB free for your phone."
+              }
+              output.write(buffer, 0, count)
+            }
+            require(entry.size < 0 || total == entry.size) { "Incomplete ZIP entry: $entryName" }
+          }
+        }
+        if (!temp.renameTo(target)) {
+          temp.copyTo(target, overwrite = true)
+          temp.delete()
+        }
+      } catch (error: Throwable) {
+        temp.delete()
+        throw error
+      }
+    }
+    return target
+  }
+
   fun extract(source: File, destination: File, epub: Boolean, progress: (Int) -> Unit): List<String> {
     destination.mkdirs()
-    // Dispatch by bytes, never by .cbr/.cbz: many comics are renamed ZIP files.
-    val signature = source.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
-    if (signature[0] == 0x50.toByte() && signature[1] == 0x4b.toByte()) {
+    // Dispatch by bytes, never by .cbr/.cbz/.cb7/.cbt extension alone.
+    if (isZipArchive(source)) {
       return extractZip(source, destination, epub, progress)
     }
-    require(signature[0] == 0x52.toByte() && signature[1] == 0x61.toByte() &&
-      signature[2] == 0x72.toByte() && signature[3] == 0x21.toByte()) {
-      "This file is not a ZIP or RAR comic archive. If it is already extracted, choose Import comic folder."
+    require(isSupportedArchiveSignature(source)) {
+      "This file is not a supported ZIP, RAR, 7-Zip, or TAR comic archive. If it is already extracted, choose Import comic folder."
     }
     val archive = Archive.readNew()
     val files = mutableListOf<String>()
     var entries = 0
     try {
       Archive.readSupportFilterAll(archive)
-      Archive.readSupportFormatZip(archive)
-      Archive.readSupportFormatRar(archive)
-      Archive.readSupportFormatRar5(archive)
+      Archive.readSupportFormatAll(archive)
       Archive.readOpenFileName(archive, source.path.toByteArray(Charsets.UTF_8), 65536)
       val bytes = ByteArray(65536)
       val buffer = ByteBuffer.wrap(bytes)
@@ -94,7 +191,10 @@ object ArchiveExtractor {
       }
       require(Archive.readHasEncryptedEntries(archive) <= 0) { "Password-protected archives are not supported." }
     } catch (error: Exception) {
-      throw IllegalArgumentException("This RAR could not be unpacked. It may be damaged, encrypted, or part of a split archive. Extract it with an archive app and choose Import comic folder.", error)
+      throw IllegalArgumentException(
+        "This archive could not be unpacked (${error.message ?: "unreadable format"}). It may be damaged, encrypted, or part of a split archive. Extract it with an archive app and choose Import comic folder.",
+        error,
+      )
     } finally { Archive.free(archive) }
     return files.sortedWith(naturalOrder)
   }

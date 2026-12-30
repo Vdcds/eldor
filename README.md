@@ -5,11 +5,13 @@
 Eldor is a local-first reading app for comics, manga, books, PDFs, EPUBs, CBZ/CBR archives, documents, and audiobooks — built with Expo / React Native in an Omarchy-inspired dark charcoal aesthetic, with zero accounts and zero cloud uploads.
 
 - **Website:** [eldor-web-nine.vercel.app](https://eldor-web-nine.vercel.app) ([source](https://github.com/Vdcds/eldor-web))
-- **Android APK:** [Latest Release (`v0.5.0`)](https://github.com/Vdcds/eldor/releases/latest)
+- **Android APK:** [Latest Release (`v0.6.0`)](https://github.com/Vdcds/eldor/releases/latest)
 
-## Highlights (`0.5.0`)
+## Highlights (`0.6.0`)
 
-- **Unified local library:** Import PDFs, EPUBs, CBZ/CBR archives, image-only ZIPs, comic folders, plain text, Markdown, images, and audiobooks (`MP3`, `M4A`, `M4B`, `AAC`, `OGG`, `OPUS`, `WAV`, `FLAC`) on Android. Original files are never modified.
+- **1-tap full-phone scan & zero-duplicate indexing:** Grant Android "All files access" once and scan your entire phone in seconds — automatically finding scattered comics, manga, EPUBs, PDFs, and audiobooks across `Download/`, `Telegram/`, `WhatsApp Documents/`, `Documents/`, and `Books/` while skipping system/media clutter. ZIP/CBZ comics, PDFs, and audiobooks are indexed **in place** with zero duplicated storage and on-demand page loading.
+- **"Open with Eldor" everywhere:** Tap any PDF, EPUB, CBZ, CBR, CB7, CBT, RAR, 7Z, text, or audiobook file in Files, Chrome Downloads, Telegram, or WhatsApp and choose **Open with Eldor** (or **Share → Eldor**) to jump straight into the reader.
+- **Expanded archive support:** Full support for **CBZ, CBR, CB7, CBT, RAR, 7Z, image ZIPs, comic folders, PDF, EPUB, TXT, MD, images, and audiobooks** (`MP3`, `M4A`, `M4B`, `AAC`, `OGG`, `OPUS`, `WAV`, `FLAC`). Original files are never modified.
 - **Tactile reader & page-turn animations:** Finger-follow swipe turns with boundary rubber-banding, selectable **Slide**, **Page curl**, and **Instant** page turns, animated HUD, live scrubber preview, RTL auto-detection & mirrored controls for manga, volume-key paging, keep-screen-awake, and an optional minimal reading footer.
 - **Prose craft & themes:** Four reader themes (**Warm Paper**, **Sepia**, **Night Charcoal**, **OLED True Black**), **Serif / Sans / Mono** typefaces, line spacing & margin controls, intra-chapter scroll resume, and reflowable PDF text with long-press word lookup.
 - **Comics & artwork tools:** **Focus** magnification for speech bubbles, landscape **Artwork** mode, and reversible local **Clarity** / **Ink** page enhancement previews.

@@ -2,6 +2,7 @@ package expo.modules.eldorfiles
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import android.graphics.BitmapFactory
 import android.util.AtomicFile
 import androidx.documentfile.provider.DocumentFile
@@ -9,6 +10,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.ArrayDeque
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -228,12 +230,123 @@ class LocalFiles(private val context: Context) {
     return target.uri.toString()
   }
 
+  private fun originalFile(folder: File, item: JSONObject): File {
+    val sourcePath = item.optString("sourcePath")
+    if (sourcePath.isNotBlank()) return File(sourcePath)
+    val originalName = item.optString("original")
+    return File(folder, originalName)
+  }
+
   fun audioSource(id: String): String {
     val item = metadata(id)
     require(item.getString("format") == "audio") { "This item is not an audiobook." }
-    val file = File(directory(id), item.getString("original"))
-    require(file.isFile) { "This audiobook file is missing. Import it again." }
+    val file = originalFile(directory(id), item)
+    require(file.isFile) { "This audiobook file is missing (${file.name}). Scan your phone or import it again." }
     return Uri.fromFile(file).toString()
+  }
+
+  fun scanDeviceStorage(): String {
+    val storageRoot = Environment.getExternalStorageDirectory()
+    require(storageRoot.isDirectory && storageRoot.canRead()) {
+      "Eldor needs All files access to scan your phone."
+    }
+    val rootPath = storageRoot.canonicalPath
+    val existingPaths = mutableSetOf<String>()
+    val existingNameSizes = mutableSetOf<String>()
+    books.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("[a-f0-9]{64}")) }?.forEach { folder ->
+      runCatching {
+        val item = metadata(folder.name)
+        val sourcePath = item.optString("sourcePath")
+        if (sourcePath.isNotBlank()) existingPaths.add(sourcePath)
+        val filename = item.optString("filename").lowercase()
+        val bytes = item.optLong("bytes", -1L)
+        if (filename.isNotBlank() && bytes > 0) existingNameSizes.add("$filename::$bytes")
+      }
+    }
+
+    val found = mutableListOf<JSONObject>()
+    val queue = ArrayDeque<Pair<File, Int>>()
+    queue.add(storageRoot to 0)
+    var visited = 0
+    val maxVisited = 80_000
+    val maxDepth = 16
+
+    while (queue.isNotEmpty() && visited < maxVisited) {
+      val (dir, depth) = queue.removeFirst()
+      val children = dir.listFiles() ?: continue
+      for (entry in children) {
+        if (++visited > maxVisited) break
+        val name = entry.name
+        if (name.startsWith(".")) continue
+        if (entry.isDirectory) {
+          if (depth >= maxDepth) continue
+          val lower = name.lowercase()
+          val rel = entry.path.removePrefix(rootPath).trimStart('/')
+          if (shouldSkipScanDirectory(lower, rel.lowercase())) continue
+          queue.add(entry to depth + 1)
+          continue
+        }
+        if (!entry.isFile) continue
+        val bytes = entry.length()
+        if (bytes <= 0L) continue
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val parentLower = (entry.parentFile?.name ?: "").lowercase()
+        val category = classifyDeviceScanFile(ext, bytes, parentLower) ?: continue
+        val absPath = entry.absolutePath
+        val relFolder = (entry.parentFile?.path ?: rootPath)
+          .removePrefix(rootPath)
+          .trimStart('/')
+          .ifBlank { "Internal storage" }
+        val alreadyImported = absPath in existingPaths || "${name.lowercase()}::$bytes" in existingNameSizes
+        found.add(
+          JSONObject()
+            .put("uri", Uri.fromFile(entry).toString())
+            .put("path", absPath)
+            .put("name", name)
+            .put("folder", relFolder)
+            .put("ext", ext)
+            .put("bytes", bytes)
+            .put("modifiedAt", entry.lastModified())
+            .put("category", category)
+            .put("alreadyImported", alreadyImported),
+        )
+      }
+    }
+
+    found.sortByDescending { it.optLong("modifiedAt", 0L) }
+    val result = JSONArray()
+    found.forEach { result.put(it) }
+    return result.toString()
+  }
+
+  private fun shouldSkipScanDirectory(nameLower: String, relativeLower: String): Boolean {
+    if (relativeLower == "android/data" || relativeLower.startsWith("android/data/")) return true
+    if (relativeLower == "android/obb" || relativeLower.startsWith("android/obb/")) return true
+    if (relativeLower == "android/obj" || relativeLower.startsWith("android/obj/")) return true
+    if (nameLower in skippedDirectoryNames) return true
+    if (relativeLower.contains("whatsapp/media/") && !relativeLower.contains("whatsapp documents")) {
+      return true
+    }
+    return false
+  }
+
+  private fun classifyDeviceScanFile(ext: String, bytes: Long, parentLower: String): String? {
+    return when (ext) {
+      "cbz", "cbr", "cb7", "cbt" -> "comic"
+      "rar", "7z" -> if (bytes >= 512L * 1024L) "comic" else null
+      "epub" -> "book"
+      "pdf" -> "pdf"
+      "m4b" -> "audio"
+      "mp3", "m4a", "aac", "ogg", "opus", "wav", "flac" -> {
+        val audioFolder = parentLower.contains("audio") ||
+          parentLower.contains("book") ||
+          parentLower.contains("podcast") ||
+          parentLower.contains("story") ||
+          parentLower.contains("novel")
+        if (bytes >= 8L * 1024L * 1024L || audioFolder) "audio" else null
+      }
+      else -> null
+    }
   }
 
   private fun copyIntoDirectory(directory: DocumentFile, sourceUri: Uri, filename: String): String {
@@ -285,55 +398,100 @@ class LocalFiles(private val context: Context) {
 
   fun import(uri: String, filename: String, report: (String, Int) -> Unit, cancelled: () -> Boolean): String {
     val extension = filename.substringAfterLast('.', "").lowercase()
-    require(extension in supportedExtensions) { "Unsupported format. Choose CBZ, CBR, an image ZIP, PDF, EPUB, text, images, or audio." }
+    require(extension in supportedExtensions) {
+      "Unsupported format (.$extension). Choose CBZ, CBR, CB7, CBT, RAR, 7Z, image ZIP, PDF, EPUB, text, images, or audio."
+    }
+    val parsedUri = Uri.parse(uri)
+    val directFile = if (parsedUri.scheme == "file") {
+      parsedUri.path?.let { File(it) }?.takeIf { it.isFile && it.canRead() }
+    } else null
+
     val staging = File(root, "import-${UUID.randomUUID()}").apply { mkdirs() }
     try {
-      report("copying", 0)
-      val original = File(staging, "original.$extension")
       val digest = MessageDigest.getInstance("SHA-256")
       var bytes = 0L
-      context.contentResolver.openInputStream(Uri.parse(uri)).use { input ->
-        requireNotNull(input) { "Cannot read this file. Choose it again from the file picker." }
-        original.outputStream().use { output ->
+      val sourceFile: File
+      if (directFile != null) {
+        report("indexing", 0)
+        sourceFile = directFile
+        directFile.inputStream().buffered().use { input ->
           val buffer = ByteArray(65536)
           while (true) {
             check(!cancelled()) { "Import cancelled." }
             val count = input.read(buffer)
             if (count < 0) break
             bytes += count
-            require(staging.usableSpace >= count + ArchiveExtractor.RESERVED_FREE_BYTES) {
-              "Not enough free space to import this file. Eldor keeps 256 MB free for your phone."
-            }
-            digest.update(buffer, 0, count); output.write(buffer, 0, count)
+            digest.update(buffer, 0, count)
           }
         }
+      } else {
+        report("copying", 0)
+        val original = File(staging, "original.$extension")
+        context.contentResolver.openInputStream(parsedUri).use { input ->
+          requireNotNull(input) { "Cannot read this file. Choose it again from the file picker." }
+          original.outputStream().use { output ->
+            val buffer = ByteArray(65536)
+            while (true) {
+              check(!cancelled()) { "Import cancelled." }
+              val count = input.read(buffer)
+              if (count < 0) break
+              bytes += count
+              require(staging.usableSpace >= count + ArchiveExtractor.RESERVED_FREE_BYTES) {
+                "Not enough free space to import this file. Eldor keeps 256 MB free for your phone."
+              }
+              digest.update(buffer, 0, count); output.write(buffer, 0, count)
+            }
+          }
+        }
+        sourceFile = original
       }
       require(bytes > 0) { "This file is empty." }
       val id = digest.digest().joinToString("") { "%02x".format(it) }
       val target = directory(id)
       if (target.exists()) return JSONObject().put("duplicate", true).put("item", summary(metadata(id))).toString()
+      val normalizedFormat = when {
+        extension == "zip" || extension == "cbz" -> "cbz"
+        extension == "cbr" || extension == "rar" -> "cbr"
+        extension == "cb7" || extension == "7z" || extension == "cbt" -> "cb7"
+        extension in setOf("txt", "md") -> "text"
+        extension in audioExtensions -> "audio"
+        ArchiveExtractor.isImage(filename) -> "images"
+        else -> extension
+      }
       val item = JSONObject().put("id", id).put("title", filename.substringBeforeLast('.'))
-        .put("filename", filename).put("format", if (extension == "zip") "cbz" else if (extension in setOf("txt", "md")) "text" else if (extension in audioExtensions) "audio" else if (ArchiveExtractor.isImage(filename)) "images" else extension)
+        .put("filename", filename).put("format", normalizedFormat)
         .put("author", "").put("description", "").put("bytes", bytes).put("createdAt", System.currentTimeMillis())
-        .put("original", original.name)
+        .put("original", if (directFile != null) "" else sourceFile.name)
+      if (directFile != null) item.put("sourcePath", directFile.absolutePath)
       val format = item.getString("format")
       item.put("readingKind", if (format in setOf("pdf", "epub", "text", "audio")) "book" else "comic")
       report("extracting", 0)
       val pages = when (format) {
-        "cbz", "cbr", "epub" -> {
-          val content = File(staging, "pages")
-          val files = ArchiveExtractor.extract(original, content, format == "epub") {
-            check(!cancelled()) { "Import cancelled." }; report("extracting", it)
-          }
-          if (format == "epub") {
-            try {
-              BookMetadata.epub(content, item)
-            } catch (error: Exception) {
-              throw IllegalArgumentException(
-                "This EPUB could not be read. ${error.message ?: "It may be incomplete, protected, or malformed."}",
-              )
+        "cbz", "cbr", "cb7" -> {
+          if (ArchiveExtractor.isZipArchive(sourceFile)) {
+            val inspected = ArchiveExtractor.inspectZip(sourceFile)
+            require(inspected.images.isNotEmpty()) { "This archive contains no supported comic pages." }
+            val metaDir = File(staging, "meta").apply { mkdirs() }
+            inspected.comicInfoEntry?.let { infoEntry ->
+              val infoFile = ArchiveExtractor.extractZipEntry(sourceFile, infoEntry, metaDir)
+              BookMetadata.comic(metaDir, listOf(infoFile.relativeTo(metaDir).path), item)
             }
+            val coverEntry = inspected.images.first()
+            val coverExt = coverEntry.substringAfterLast('.', "jpg").lowercase().take(6)
+            val coverTempDir = File(staging, "cover-extract")
+            val extractedCover = ArchiveExtractor.extractZipEntry(sourceFile, coverEntry, coverTempDir)
+            val coverFile = File(staging, "cover.$coverExt")
+            extractedCover.copyTo(coverFile, overwrite = true)
+            coverTempDir.deleteRecursively()
+            metaDir.deleteRecursively()
+            item.put("coverPath", coverFile.name)
+            item.put("storageMode", "zip-lazy")
+            JSONArray(inspected.images.map { JSONObject().put("path", it).put("title", it.substringAfterLast('/')) })
           } else {
+            val content = File(staging, "pages")
+            val files = ArchiveExtractor.extract(sourceFile, content, false) {
+              check(!cancelled()) { "Import cancelled." }; report("extracting", it)
+            }
             val images = files.filter { ArchiveExtractor.isImage(it) }
             require(images.isNotEmpty()) { "This archive contains no supported comic pages." }
             BookMetadata.comic(content, files, item)
@@ -341,12 +499,25 @@ class LocalFiles(private val context: Context) {
             JSONArray(images.map { JSONObject().put("path", it).put("title", it.substringAfterLast('/')) })
           }
         }
+        "epub" -> {
+          val content = File(staging, "pages")
+          ArchiveExtractor.extract(sourceFile, content, true) {
+            check(!cancelled()) { "Import cancelled." }; report("extracting", it)
+          }
+          try {
+            BookMetadata.epub(content, item)
+          } catch (error: Exception) {
+            throw IllegalArgumentException(
+              "This EPUB could not be read. ${error.message ?: "It may be incomplete, protected, or malformed."}",
+            )
+          }
+        }
         "pdf" -> {
-          val count = PdfPages.count(original)
+          val count = PdfPages.count(sourceFile)
           require(count > 0) { "This PDF has no pages." }
-          val cover = PdfPages.render(original, 0, File(staging, "cover"), 420)
+          val cover = PdfPages.render(sourceFile, 0, File(staging, "cover"), 420)
           item.put("coverPath", cover.relativeTo(staging).path)
-          val textPages = PdfText.extract(context, original, File(staging, "pages"))
+          val textPages = PdfText.extract(context, sourceFile, File(staging, "pages"))
           JSONArray((0 until count).map { index ->
             JSONObject().put("title", "Page ${index + 1}").apply {
               textPages.getOrNull(index)?.let { put("textPath", it) }
@@ -355,7 +526,7 @@ class LocalFiles(private val context: Context) {
         }
         "text" -> {
           require(bytes <= 16 * 1024 * 1024) { "Text files must be smaller than 16 MB." }
-          val text = original.readText()
+          val text = sourceFile.readText()
           val content = File(staging, "pages").apply { mkdirs() }
           val parts = text.chunked(5000)
           JSONArray(parts.mapIndexed { index, part ->
@@ -369,9 +540,16 @@ class LocalFiles(private val context: Context) {
         }
         else -> {
           val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-          BitmapFactory.decodeFile(original.path, options)
+          BitmapFactory.decodeFile(sourceFile.path, options)
           require(options.outWidth > 0) { "This image could not be decoded." }
-          item.put("coverPath", original.name)
+          if (directFile != null) {
+            val coverExt = extension.ifBlank { "jpg" }
+            val coverFile = File(staging, "cover.$coverExt")
+            sourceFile.copyTo(coverFile, overwrite = true)
+            item.put("coverPath", coverFile.name)
+          } else {
+            item.put("coverPath", sourceFile.name)
+          }
           JSONArray().put(JSONObject().put("title", filename))
         }
       }
@@ -396,12 +574,23 @@ class LocalFiles(private val context: Context) {
     val pages = item.getJSONArray("pages")
     require(index in 0 until pages.length()) { "Page is outside this book." }
     val format = item.getString("format")
-    val original = File(folder, item.getString("original"))
+    val original = originalFile(folder, item)
     val textPath = pages.getJSONObject(index).optString("textPath")
+    val lazyZip = item.optString("storageMode") == "zip-lazy"
     val file = when {
       textPath.isNotBlank() -> ArchiveExtractor.safeFile(File(folder, "pages"), textPath)
-      format == "pdf" -> PdfPages.render(original, index, File(context.cacheDir, "eldor/$id"))
-      format == "images" -> original
+      format == "pdf" -> {
+        require(original.isFile) { "Original PDF was moved or deleted (${original.name}). Scan your phone or import it again." }
+        PdfPages.render(original, index, File(context.cacheDir, "eldor/$id"))
+      }
+      format == "images" -> {
+        require(original.isFile) { "Original image was moved or deleted (${original.name})." }
+        original
+      }
+      lazyZip -> {
+        require(original.isFile) { "Original comic archive was moved or deleted (${original.name}). Scan your phone or import it again." }
+        ArchiveExtractor.extractZipEntry(original, pages.getJSONObject(index).getString("path"), File(context.cacheDir, "eldor/$id/pages"))
+      }
       else -> ArchiveExtractor.safeFile(File(folder, "pages"), pages.getJSONObject(index).getString("path"))
     }
     require(file.isFile) { "This page is missing. Remove the local copy and import the original again." }
@@ -416,14 +605,25 @@ class LocalFiles(private val context: Context) {
   fun pageImage(id: String, index: Int, preset: String): String {
     val item = metadata(id); val folder = directory(id)
     val pages = item.getJSONArray("pages"); val format = item.getString("format")
-    require(format in setOf("pdf", "cbz", "cbr", "images")) { "Original pages are unavailable for this format." }
+    require(format in setOf("pdf", "cbz", "cbr", "cb7", "images")) { "Original pages are unavailable for this format." }
     require(index in 0 until pages.length()) { "Page is outside this book." }
     require(preset in setOf("original", "clarity", "ink")) { "Unknown page appearance." }
     val cache = File(context.cacheDir, "eldor/$id")
-    val original = File(folder, item.getString("original"))
-    val source = when (format) {
-      "pdf" -> PdfPages.render(original, index, cache, 2200)
-      "images" -> original
+    val original = originalFile(folder, item)
+    val lazyZip = item.optString("storageMode") == "zip-lazy"
+    val source = when {
+      format == "pdf" -> {
+        require(original.isFile) { "Original PDF was moved or deleted (${original.name})." }
+        PdfPages.render(original, index, cache, 2200)
+      }
+      format == "images" -> {
+        require(original.isFile) { "Original image was moved or deleted (${original.name})." }
+        original
+      }
+      lazyZip -> {
+        require(original.isFile) { "Original comic archive was moved or deleted (${original.name})." }
+        ArchiveExtractor.extractZipEntry(original, pages.getJSONObject(index).getString("path"), File(cache, "pages"))
+      }
       else -> ArchiveExtractor.safeFile(File(folder, "pages"), pages.getJSONObject(index).getString("path"))
     }
     require(source.isFile) { "This page is missing. Import the original again." }
@@ -466,6 +666,21 @@ class LocalFiles(private val context: Context) {
   private companion object {
     const val BACKUP_FILENAME = "eldor-state.json"
     val audioExtensions = setOf("mp3", "m4a", "m4b", "aac", "ogg", "opus", "wav", "flac")
-    val supportedExtensions = setOf("cbz", "cbr", "zip", "pdf", "epub", "txt", "md", "jpg", "jpeg", "png", "webp") + audioExtensions
+    val supportedExtensions = setOf("cbz", "cbr", "cb7", "cbt", "rar", "7z", "zip", "pdf", "epub", "txt", "md", "jpg", "jpeg", "png", "webp") + audioExtensions
+    val skippedDirectoryNames = setOf(
+      "dcim",
+      "pictures",
+      "movies",
+      "alarms",
+      "notifications",
+      "ringtones",
+      "recordings",
+      "call",
+      "thumbnails",
+      "cache",
+      "lost.dir",
+      "miui",
+      "samsung",
+    )
   }
 }

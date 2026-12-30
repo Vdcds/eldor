@@ -2,11 +2,29 @@ import { NativeModule, requireOptionalNativeModule } from 'expo';
 import type { ReadingKind } from '@/types/library';
 export type ImportProgress = { name: string; stage: string; pages: number };
 export type VolumeKeyEvent = { direction: 'up' | 'down' };
+export type OpenFileEvent = { uri: string; name: string };
+export type DeviceScanCategory = 'comic' | 'book' | 'pdf' | 'audio';
+export type DeviceScanFile = {
+  uri: string;
+  path: string;
+  name: string;
+  folder: string;
+  ext: string;
+  bytes: number;
+  modifiedAt: number;
+  category: DeviceScanCategory;
+  alreadyImported: boolean;
+};
 type Events = {
   onImportProgress: (event: ImportProgress) => void;
   onVolumeKey: (event: VolumeKeyEvent) => void;
+  onOpenFile: (event: OpenFileEvent) => void;
 };
 declare class FilesModule extends NativeModule<Events> {
+  hasAllFilesAccess(): boolean;
+  requestAllFilesAccess(): Promise<boolean>;
+  scanDeviceStorage(): Promise<string>;
+  consumePendingOpenFile(): Promise<string | null>;
   readState(): Promise<string>;
   writeState(json: string): Promise<void>;
   readLibraryBackup(libraryUri: string): Promise<string | null>;

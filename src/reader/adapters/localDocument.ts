@@ -29,7 +29,7 @@ export function createReaderAdapter(
         (options.originalPdf ||
         (options.pageStyle !== undefined &&
           options.pageStyle !== 'original' &&
-          ['cbz', 'cbr', 'images', 'pdf'].includes(item.format))
+          ['cbz', 'cbr', 'cb7', 'images', 'pdf'].includes(item.format))
           ? requireFiles().pageImage(
               item.id,
               index,

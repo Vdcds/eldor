@@ -1,5 +1,5 @@
 export type DocumentFormat =
-  'cbz' | 'cbr' | 'pdf' | 'epub' | 'images' | 'text' | 'audio';
+  'cbz' | 'cbr' | 'cb7' | 'pdf' | 'epub' | 'images' | 'text' | 'audio';
 export type ReadingKind = 'book' | 'comic' | 'manga';
 export type LibraryItem = {
   id: string;
